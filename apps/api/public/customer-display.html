@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
+<title>Customer Display</title>
+<style>
+:root{--primary:#4F46E5;--primary-light:#EEF2FF;--text:#0F172A;--muted:#64748B;--border:#E2E8F0;--bg:#F8FAFC;--card:#fff;--success:#16a34a;--success-light:#f0fdf4;--alert:#dc2626;--shadow:0 1px 3px rgba(0,0,0,.08)}
+.dark{--primary:#818cf8;--primary-light:#1e1b4b;--text:#F1F5F9;--muted:#94A3B8;--border:#334155;--bg:#0F172A;--card:#1E293B;--success:#22c55e;--success-light:#052e16;--alert:#ef4444;--shadow:0 4px 24px rgba(0,0,0,.5)}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);font-family:system-ui,-apple-system,sans-serif;color:var(--text);display:flex;justify-content:center;align-items:center;min-height:100vh;padding:16px;transition:background .3s,color .3s}
+.container{width:100%;max-width:860px;margin:auto;background:var(--card);border-radius:24px;padding:40px;box-shadow:var(--shadow);transition:background .3s,box-shadow .3s;position:relative}
+.theme-toggle{position:absolute;top:16px;right:16px;background:var(--bg);border:1px solid var(--border);border-radius:100px;padding:6px 14px;display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;color:var(--muted);transition:all .2s;z-index:10}
+.theme-toggle:hover{background:var(--primary-light);border-color:var(--primary);color:var(--primary)}
+.header{text-align:center;margin-bottom:28px;padding-bottom:20px;border-bottom:2px solid var(--primary)}
+.store-name{font-size:1.25rem;font-weight:700;color:var(--primary)}
+.store-sub{font-size:.85rem;color:var(--muted);margin-top:4px}
+.customer-name{font-size:.95rem;color:var(--primary);margin-top:6px;font-weight:500}
+table{width:100%;border-collapse:collapse;font-size:.95rem}
+thead th{text-align:left;padding:10px 14px;font-size:.75rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;background:var(--bg);border-bottom:2px solid var(--border)}
+td{padding:10px 14px;border-bottom:1px solid var(--border)}
+tr:last-child td{border-bottom:none}
+.item-name{font-weight:500}
+.num{text-align:right;white-space:nowrap}
+.totals{margin-top:20px;padding-top:16px;border-top:2px dashed var(--border);max-width:380px;margin-left:auto}
+.totals .line{display:flex;justify-content:space-between;padding:4px 0;font-size:.95rem;color:var(--muted)}
+.grand-total{font-size:1.5rem;font-weight:700;color:var(--primary);padding-top:6px;margin-top:6px;border-top:1px solid var(--border)}
+.empty{text-align:center;padding:80px 20px;color:var(--muted)}
+.empty .icon{font-size:3rem;margin-bottom:12px}
+.pulse{animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+.thank-you{text-align:center;padding:60px 20px}
+.thank-you .icon{font-size:4rem;margin-bottom:16px}
+.thank-you h2{font-size:1.75rem;font-weight:700;color:var(--success);margin-bottom:8px}
+.thank-you p{font-size:1.1rem;color:var(--muted)}
+.thank-you .checkmark{width:80px;height:80px;border-radius:50%;background:var(--success-light);display:flex;align-items:center;justify-content:center;margin:0 auto 20px}
+.thank-you .checkmark svg{width:40px;height:40px;stroke:var(--success);fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.gst-info{text-align:center;font-size:.8rem;color:var(--muted);margin-top:12px}
+.status{position:fixed;bottom:12px;right:12px;background:color-mix(in srgb,var(--card) 90%,transparent);backdrop-filter:blur(8px);padding:6px 14px;border-radius:100px;font-size:.75rem;z-index:100;border:1px solid var(--border);display:flex;align-items:center;gap:6px}
+.status-dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.connected .status-dot{background:var(--success)}
+.disconnected .status-dot{background:var(--alert)}
+.connected{color:var(--success)}
+.disconnected{color:var(--alert)}
+@media(max-width:600px){.container{padding:20px;border-radius:16px}.store-name{font-size:1.1rem}.grand-total{font-size:1.25rem}.empty{padding:60px 16px}table{font-size:.85rem}.totals{max-width:100%}}
+</style>
+</head>
+<body>
+<div class="container" id="app">
+  <button class="theme-toggle" id="themeToggle"><span id="themeIcon">🌙</span><span id="themeLabel">Dark</span></button>
+  <div class="header">
+    <div class="store-name" id="storeName">🛒 Your Order</div>
+    <div class="store-sub" id="storeSub"></div>
+    <div class="customer-name" id="customerName"></div>
+  </div>
+  <div id="content"><div class="empty"><div class="icon">🛒</div><div class="pulse">Waiting for order...</div></div></div>
+  <div class="gst-info" id="gstInfo"></div>
+</div>
+<div class="status" id="statusBar"><span class="status-dot"></span><span id="statusText">Disconnected</span></div>
+
+<script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+<script>
+(function initTheme() {
+  const saved = localStorage.getItem("display-theme");
+  if (saved === "dark" || (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+    document.documentElement.classList.add("dark");
+  }
+})();
+
+const themeToggle = document.getElementById("themeToggle");
+const themeIcon = document.getElementById("themeIcon");
+const themeLabel = document.getElementById("themeLabel");
+function toggleTheme() {
+  const isDark = document.documentElement.classList.toggle("dark");
+  localStorage.setItem("display-theme", isDark ? "dark" : "light");
+  themeIcon.innerText = isDark ? "☀️" : "🌙";
+  themeLabel.innerText = isDark ? "Light" : "Dark";
+}
+themeToggle.addEventListener("click", toggleTheme);
+themeIcon.innerText = document.documentElement.classList.contains("dark") ? "☀️" : "🌙";
+themeLabel.innerText = document.documentElement.classList.contains("dark") ? "Light" : "Dark";
+
+const params = new URLSearchParams(window.location.search);
+const TOKEN = params.get("token");
+
+const storeName = document.getElementById("storeName");
+const storeSub = document.getElementById("storeSub");
+const customerName = document.getElementById("customerName");
+const content = document.getElementById("content");
+const statusText = document.getElementById("statusText");
+const statusBar = document.getElementById("statusBar");
+const gstInfo = document.getElementById("gstInfo");
+
+let gstRegNo = "";
+
+function esc(s) {
+  if (!s) return "";
+  return String(s).replace(/[&<>]/g, function(m) {
+    if (m === "&") return "&amp;";
+    if (m === "<") return "&lt;";
+    if (m === ">") return "&gt;";
+    return m;
+  });
+}
+
+function renderCart(data) {
+  if (!data || !data.items || data.items.length === 0 || data.status === "empty") {
+    content.innerHTML = '<div class="empty"><div class="icon">🛒</div><div class="pulse">Your cart is empty</div></div>';
+    customerName.innerText = "";
+    return;
+  }
+  if (data.status === "completed" || data.status === "payment-success") {
+    content.innerHTML = '<div class="thank-you"><div class="checkmark"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div><h2>Payment Complete!</h2><p>Thank you for your purchase</p></div>';
+    customerName.innerText = "";
+    setTimeout(function() { renderCart({ items: [] }); }, 5000);
+    return;
+  }
+  var html = '<table><thead><tr><th>Item</th><th style="text-align:center">Qty</th><th style="text-align:right">Price</th><th style="text-align:right">Total</th></tr></thead><tbody>';
+  data.items.forEach(function(item) {
+    if (!item.name) return;
+    html += '<tr><td class="item-name">' + esc(item.name) + '</td><td class="num">' + (item.quantity || 1) + '</td><td class="num">MVR ' + (item.price || 0).toFixed(2) + '</td><td class="num">MVR ' + ((item.price || 0) * (item.quantity || 1)).toFixed(2) + '</td></tr>';
+  });
+  html += '</tbody></table><div class="totals">';
+  var sub = data.subtotal || 0;
+  var disc = data.discount || 0;
+  var t = data.tax || 0;
+  var total = data.total || sub + t - disc;
+  html += '<div class="line"><span>Subtotal</span><span>MVR ' + sub.toFixed(2) + '</span></div>';
+  if (disc > 0) html += '<div class="line"><span>Discount</span><span style="color:var(--alert)">-MVR ' + disc.toFixed(2) + '</span></div>';
+  if (t > 0) html += '<div class="line"><span>Tax</span><span>MVR ' + t.toFixed(2) + '</span></div>';
+  html += '<div class="grand-total"><span>Total</span><span>MVR ' + total.toFixed(2) + '</span></div></div>';
+  content.innerHTML = html;
+  customerName.innerText = data.customerName ? 'Customer: ' + data.customerName : '';
+  gstInfo.innerText = gstRegNo ? 'GST: ' + gstRegNo : '';
+}
+
+function setStatus(connected) {
+  statusBar.className = "status " + (connected ? "connected" : "disconnected");
+  statusText.innerText = connected ? "Connected" : "Disconnected";
+}
+
+if (!TOKEN) {
+  content.innerHTML = '<div class="empty"><div class="icon">❌</div>Missing token. Please scan the QR code from Settings.</div>';
+  setStatus(false);
+} else {
+  var socket = io(window.location.origin + "/customer-display", {
+    query: { token: TOKEN },
+    transports: ["websocket", "polling"],
+    reconnection: true,
+    reconnectionDelay: 2000,
+  });
+
+  socket.on("connect", function() { setStatus(true); });
+  socket.on("disconnect", function() { setStatus(false); });
+  socket.on("connect_error", function() { setStatus(false); });
+
+  socket.on("display:init", function(data) {
+    if (data && data.businessName) {
+      storeName.innerText = data.businessName;
+      var sub = [];
+      if (data.businessAddress) sub.push(data.businessAddress);
+      if (data.businessPhone) sub.push(data.businessPhone);
+      storeSub.innerText = sub.length > 0 ? sub.join("  •  ") : "Your Order";
+      if (data.gstRegNo) {
+        gstRegNo = data.gstRegNo;
+        gstInfo.innerText = 'GST: ' + data.gstRegNo;
+      }
+    }
+  });
+
+  socket.on("cart:update", function(data) { renderCart(data); });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>POS SaaS Dashboard</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    body {
+      font-family: Inter, sans-serif;
+      background: #f5f7fb;
+    }
+
+    .glass {
+      background: rgba(255,255,255,0.75);
+      backdrop-filter: blur(12px);
+    }
+
+    .card-shadow {
+      box-shadow: 0 4px 20px rgba(0,0,0,0.05);
+    }
+
+    .sidebar-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+
+    .sidebar-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255,255,255,0.15);
+      border-radius: 20px;
+    }
+  </style>
+</head>
+
+<body class="overflow-hidden">
+
+<div class="flex h-screen">
+
+  <!-- SIDEBAR -->
+  <aside id="sidebar"
+    class="fixed lg:relative z-50 w-72 h-full bg-gradient-to-b from-slate-950 to-slate-900 text-white transform -translate-x-full lg:translate-x-0 transition duration-300 ease-in-out">
+
+    <div class="flex flex-col h-full">
+
+      <!-- Logo -->
+      <div class="p-6 border-b border-white/10">
+        <h1 class="text-2xl font-bold tracking-wide">
+          Ewity POS
+        </h1>
+        <p class="text-sm text-slate-400 mt-1">
+          Restaurant & Retail
+        </p>
+      </div>
+
+      <!-- Menu -->
+      <div class="flex-1 overflow-y-auto sidebar-scroll px-4 py-5">
+
+        <nav class="space-y-2">
+
+          <a href="#" class="flex items-center gap-3 px-4 py-3 rounded-xl bg-indigo-600 text-white">
+            <span>📊</span>
+            Dashboard
+          </a>
+
+          <a href="#" class="flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-white/5">
+            <span>🛒</span>
+            POS
+          </a>
+
+          <a href="#" class="flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-white/5">
+            <span>🍽️</span>
+            Table Layout
+          </a>
+
+          <a href="#" class="flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-white/5">
+            <span>📦</span>
+            Inventory
+          </a>
+
+          <a href="#" class="flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-white/5">
+            <span>👥</span>
+            Customers
+          </a>
+
+          <a href="#" class="flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-white/5">
+            <span>💳</span>
+            Payments
+          </a>
+
+          <a href="#" class="flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-white/5">
+            <span>📈</span>
+            Reports
+          </a>
+
+          <a href="#" class="flex items-center gap-3 px-4 py-3 rounded-xl hover:bg-white/5">
+            <span>⚙️</span>
+            Settings
+          </a>
+
+        </nav>
+
+      </div>
+
+      <!-- Outlet -->
+      <div class="p-4 border-t border-white/10">
+
+        <div class="bg-white/5 rounded-2xl p-4">
+          <p class="text-xs text-slate-400 uppercase">
+            Active Outlet
+          </p>
+
+          <h3 class="font-semibold mt-2">
+            Hulhumalé Cafe
+          </h3>
+
+          <p class="text-sm text-slate-400">
+            Cafe / Restaurant
+          </p>
+        </div>
+
+      </div>
+
+    </div>
+  </aside>
+
+  <!-- OVERLAY -->
+  <div id="overlay"
+    class="fixed inset-0 bg-black/40 hidden z-40 lg:hidden"></div>
+
+  <!-- MAIN -->
+  <main class="flex-1 overflow-y-auto">
+
+    <!-- TOPBAR -->
+    <header class="bg-white sticky top-0 z-30 border-b border-slate-200">
+
+      <div class="px-5 lg:px-8 py-4 flex items-center justify-between">
+
+        <div class="flex items-center gap-4">
+
+          <button id="menuBtn"
+            class="lg:hidden text-2xl">
+            ☰
+          </button>
+
+          <div>
+            <h1 class="text-2xl font-bold text-slate-800">
+              Dashboard
+            </h1>
+
+            <p class="text-sm text-slate-500">
+              Welcome back, Ahmed 👋
+            </p>
+          </div>
+
+        </div>
+
+        <div class="hidden md:flex items-center gap-4">
+
+          <input
+            type="text"
+            placeholder="Search anything..."
+            class="px-4 py-2 rounded-xl border border-slate-200 bg-slate-50 w-72 outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+
+          <button class="bg-indigo-600 text-white px-5 py-2 rounded-xl">
+            Today
+          </button>
+
+        </div>
+
+      </div>
+
+    </header>
+
+    <!-- CONTENT -->
+    <div class="p-5 lg:p-8 space-y-6">
+
+      <!-- STATS -->
+      <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+
+        <div class="bg-white rounded-3xl p-5 card-shadow">
+          <div class="flex justify-between items-center">
+            <h3 class="text-slate-500">Total Sales</h3>
+            <span class="text-2xl">💰</span>
+          </div>
+
+          <h2 class="text-3xl font-bold mt-5">
+            MVR 24,780
+          </h2>
+
+          <p class="text-green-500 mt-2 text-sm">
+            +18% from yesterday
+          </p>
+        </div>
+
+        <div class="bg-white rounded-3xl p-5 card-shadow">
+          <div class="flex justify-between items-center">
+            <h3 class="text-slate-500">Orders</h3>
+            <span class="text-2xl">🧾</span>
+          </div>
+
+          <h2 class="text-3xl font-bold mt-5">
+            132
+          </h2>
+
+          <p class="text-green-500 mt-2 text-sm">
+            +12% increase
+          </p>
+        </div>
+
+        <div class="bg-white rounded-3xl p-5 card-shadow">
+          <div class="flex justify-between items-center">
+            <h3 class="text-slate-500">Pending Verification</h3>
+            <span class="text-2xl">🏦</span>
+          </div>
+
+          <h2 class="text-3xl font-bold mt-5">
+            3
+          </h2>
+
+          <p class="text-orange-500 mt-2 text-sm">
+            Bank transfers pending
+          </p>
+        </div>
+
+        <div class="bg-white rounded-3xl p-5 card-shadow">
+          <div class="flex justify-between items-center">
+            <h3 class="text-slate-500">Low Stock Items</h3>
+            <span class="text-2xl">📦</span>
+          </div>
+
+          <h2 class="text-3xl font-bold mt-5">
+            8
+          </h2>
+
+          <p class="text-red-500 mt-2 text-sm">
+            Reorder required
+          </p>
+        </div>
+
+      </section>
+
+      <!-- MIDDLE GRID -->
+      <section class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+
+        <!-- SALES -->
+        <div class="xl:col-span-2 bg-white rounded-3xl p-6 card-shadow">
+
+          <div class="flex items-center justify-between mb-6">
+            <h2 class="text-xl font-bold">
+              Sales Overview
+            </h2>
+
+            <select class="border border-slate-200 rounded-xl px-4 py-2">
+              <option>This Week</option>
+              <option>This Month</option>
+            </select>
+          </div>
+
+          <!-- Fake Chart -->
+          <div class="h-80 rounded-2xl bg-gradient-to-br from-indigo-50 to-white relative overflow-hidden">
+
+            <svg class="absolute inset-0 w-full h-full"
+              viewBox="0 0 100 40"
+              preserveAspectRatio="none">
+
+              <polyline
+                fill="none"
+                stroke="#6366f1"
+                stroke-width="1"
+                points="
+                0,30
+                10,28
+                20,32
+                30,18
+                40,22
+                50,14
+                60,18
+                70,10
+                80,12
+                90,5
+                100,8
+              "
+              />
+
+            </svg>
+
+            <div class="absolute bottom-5 left-5">
+              <h3 class="text-4xl font-bold text-slate-800">
+                MVR 24,780
+              </h3>
+
+              <p class="text-slate-500 mt-2">
+                Weekly Revenue
+              </p>
+            </div>
+
+          </div>
+
+        </div>
+
+        <!-- QUICK ACTIONS -->
+        <div class="space-y-6">
+
+          <!-- Shortcuts -->
+          <div class="bg-white rounded-3xl p-6 card-shadow">
+
+            <h2 class="text-xl font-bold mb-5">
+              Quick Actions
+            </h2>
+
+            <div class="grid grid-cols-2 gap-4">
+
+              <button class="bg-indigo-50 rounded-2xl p-5 text-center hover:bg-indigo-100 transition">
+                🛒
+                <p class="mt-2 font-medium">New Sale</p>
+              </button>
+
+              <button class="bg-orange-50 rounded-2xl p-5 text-center hover:bg-orange-100 transition">
+                🍽️
+                <p class="mt-2 font-medium">Tables</p>
+              </button>
+
+              <button class="bg-green-50 rounded-2xl p-5 text-center hover:bg-green-100 transition">
+                📦
+                <p class="mt-2 font-medium">Inventory</p>
+              </button>
+
+              <button class="bg-pink-50 rounded-2xl p-5 text-center hover:bg-pink-100 transition">
+                👥
+                <p class="mt-2 font-medium">Customers</p>
+              </button>
+
+            </div>
+
+          </div>
+
+          <!-- Alerts -->
+          <div class="bg-white rounded-3xl p-6 card-shadow">
+
+            <div class="flex items-center justify-between mb-5">
+              <h2 class="text-xl font-bold">
+                Alerts
+              </h2>
+
+              <span class="text-sm text-indigo-600 cursor-pointer">
+                View all
+              </span>
+            </div>
+
+            <div class="space-y-4">
+
+              <div class="bg-red-50 border border-red-100 rounded-2xl p-4">
+                <h4 class="font-semibold text-red-600">
+                  Low stock warning
+                </h4>
+
+                <p class="text-sm text-red-500 mt-1">
+                  8 products require restocking.
+                </p>
+              </div>
+
+              <div class="bg-orange-50 border border-orange-100 rounded-2xl p-4">
+                <h4 class="font-semibold text-orange-600">
+                  Pending bank transfers
+                </h4>
+
+                <p class="text-sm text-orange-500 mt-1">
+                  3 payments awaiting verification.
+                </p>
+              </div>
+
+            </div>
+
+          </div>
+
+        </div>
+
+      </section>
+
+      <!-- TABLES -->
+      <section class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+
+        <!-- Best Sellers -->
+        <div class="bg-white rounded-3xl p-6 card-shadow overflow-auto">
+
+          <div class="flex items-center justify-between mb-5">
+            <h2 class="text-xl font-bold">
+              Best Selling Items
+            </h2>
+
+            <button class="text-indigo-600 text-sm">
+              View all
+            </button>
+          </div>
+
+          <table class="w-full min-w-[500px]">
+
+            <thead>
+              <tr class="text-left text-slate-500 border-b">
+                <th class="pb-3">Item</th>
+                <th class="pb-3">Category</th>
+                <th class="pb-3">Sold</th>
+                <th class="pb-3">Revenue</th>
+              </tr>
+            </thead>
+
+            <tbody class="divide-y">
+
+              <tr>
+                <td class="py-4">Chicken Biryani</td>
+                <td>Main Course</td>
+                <td>48</td>
+                <td>MVR 4,320</td>
+              </tr>
+
+              <tr>
+                <td class="py-4">Iced Coffee</td>
+                <td>Beverages</td>
+                <td>38</td>
+                <td>MVR 1,290</td>
+              </tr>
+
+              <tr>
+                <td class="py-4">Fresh Lime Juice</td>
+                <td>Beverages</td>
+                <td>26</td>
+                <td>MVR 676</td>
+              </tr>
+
+            </tbody>
+
+          </table>
+
+        </div>
+
+        <!-- Activity -->
+        <div class="bg-white rounded-3xl p-6 card-shadow">
+
+          <div class="flex items-center justify-between mb-5">
+            <h2 class="text-xl font-bold">
+              Recent Activity
+            </h2>
+
+            <button class="text-indigo-600 text-sm">
+              View all
+            </button>
+          </div>
+
+          <div class="space-y-5">
+
+            <div class="flex items-start gap-4">
+              <div class="w-12 h-12 rounded-2xl bg-indigo-100 flex items-center justify-center">
+                🧾
+              </div>
+
+              <div>
+                <h4 class="font-semibold">
+                  New sale completed
+                </h4>
+
+                <p class="text-sm text-slate-500">
+                  Invoice #INV-10234
+                </p>
+              </div>
+            </div>
+
+            <div class="flex items-start gap-4">
+              <div class="w-12 h-12 rounded-2xl bg-green-100 flex items-center justify-center">
+                💵
+              </div>
+
+              <div>
+                <h4 class="font-semibold">
+                  Payment verified
+                </h4>
+
+                <p class="text-sm text-slate-500">
+                  MVR 560 received
+                </p>
+              </div>
+            </div>
+
+            <div class="flex items-start gap-4">
+              <div class="w-12 h-12 rounded-2xl bg-orange-100 flex items-center justify-center">
+                📦
+              </div>
+
+              <div>
+                <h4 class="font-semibold">
+                  Stock received
+                </h4>
+
+                <p class="text-sm text-slate-500">
+                  25kg Chicken Breast
+                </p>
+              </div>
+            </div>
+
+          </div>
+
+        </div>
+
+      </section>
+
+    </div>
+
+  </main>
+
+</div>
+
+<script>
+
+  const menuBtn = document.getElementById("menuBtn");
+  const sidebar = document.getElementById("sidebar");
+  const overlay = document.getElementById("overlay");
+
+  menuBtn.addEventListener("click", () => {
+    sidebar.classList.toggle("-translate-x-full");
+    overlay.classList.toggle("hidden");
+  });
+
+  overlay.addEventListener("click", () => {
+    sidebar.classList.add("-translate-x-full");
+    overlay.classList.add("hidden");
+  });
+
+</script>
+
+</body>
+</html>

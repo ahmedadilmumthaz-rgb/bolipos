@@ -1,0 +1,1038 @@
+"use client";
+
+import { useEffect, useState, useRef, useCallback } from "react";
+import { Banknote, Bookmark, Check, Download, FileSpreadsheet, Folder, Package } from "lucide-react";
+
+import {api, cachedGet} from "@/lib/api";
+import {useToast} from "@/components/Toast";
+import Pagination from "@/components/Pagination";
+import {
+  Button, Badge, Input, Select, Label, Modal, Card, CardBody, Field, EmptyState, Tabs, FilterChip,
+  Table, TableScroll, TableContainer, THead, TBody, Tr, Th, Td,
+} from "@/components/ui";
+
+interface Product {
+  id: string;
+  name: string;
+  category?: { id: string; name: string };
+  sellingPrice: number;
+  stock: number;
+  trackStock: boolean;
+  type: string;
+  costPrice: number;
+  sku: string;
+  barcode?: string;
+  isActive?: boolean;
+  isTaxable?: boolean;
+  tax?: number;
+}
+
+interface ProductUnit {
+  id: string; name: string; scale: number; isBase: boolean; isDefault: boolean;
+}
+
+interface Category {
+  id: string;
+  name: string;
+}
+
+interface Ingredient {
+  id: string;
+  name: string;
+  sku: string;
+  unit: string;
+  costPrice: number;
+  isActive: boolean;
+}
+
+interface RecipeItem {
+  id: string;
+  ingredient: Ingredient;
+  quantity: number;
+}
+
+const PRODUCT_TYPES = [
+  { key: "standard", label: "Standard", desc: "Regular product" },
+  { key: "variant", label: "Variant", desc: "Multiple options" },
+  { key: "serialized", label: "Serialized", desc: "Track by serial" },
+  { key: "kit", label: "Kit/Assembly", desc: "Bundled items" },
+  { key: "service", label: "Service", desc: "Non-physical" },
+  { key: "raw_material", label: "Raw Material", desc: "Ingredient only" },
+  { key: "digital", label: "Digital/Voucher", desc: "Code based" },
+];
+
+const COLOR_OPTIONS = ["#6366f1", "#22c55e", "#f97316", "#ef4444", "#8b5cf6", "#ec4899", "#06b6d4", "#eab308", "#14b8a6", "#f59e0b"];
+
+export default function ProductsPage() {
+  const {toast} = useToast();
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
+  const [suppliers, setSuppliers] = useState<{ id: string; name: string }[]>([]);
+  const [units, setUnits] = useState<{ id: string; name: string }[]>([]);
+  const [taxGroups, setTaxGroups] = useState<{ id: string; name: string; rate: number }[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [form, setForm] = useState({
+    name: "",
+    categoryId: "",
+    sellingPrice: 0,
+    stock: 0,
+    costPrice: 0,
+    sku: "",
+    barcode: "",
+    image: "",
+    isActive: true,
+    isTaxable: true,
+    brandId: "",
+    unitId: "",
+    taxGroupId: "",
+    trackStock: false,
+    type: "standard",
+    fallbackColor: "",
+    tags: "",
+    reorderLevel: 0,
+    targetStock: 0,
+    minimumOrderQty: 0,
+    orderMultiple: 0,
+    preferredSupplierId: "",
+    masterProductId: "",
+  });
+  const [businessMode, setBusinessMode] = useState<string>("retail");
+  const [barcodeLoading, setBarcodeLoading] = useState(false);
+  const [barcodeFound, setBarcodeFound] = useState<{ name: string; brand?: string; category?: string; imageUrl?: string } | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const [importLoading, setImportLoading] = useState(false);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const [showBulkPrice, setShowBulkPrice] = useState(false);
+  const [bulkCategory, setBulkCategory] = useState("");
+  const [bulkMode, setBulkMode] = useState<"pct" | "fixed">("pct");
+  const [bulkValue, setBulkValue] = useState(0);
+  const [bulkAction, setBulkAction] = useState<"increase" | "decrease" | "set">("increase");
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [importResult, setImportResult] = useState<{ created: number; errors: { row: number; message: string }[]; total: number } | null>(null);
+  const [page, setPage] = useState(1);
+  const pageSize = 20;
+  const isRecipeMode = ["restaurant", "cafe", "hybrid"].includes(businessMode);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const generateSku = () => `PRD-${String(products.length + 1).padStart(5, "0")}`;
+
+  // Variant modal state
+  const [variantProduct, setVariantProduct] = useState<Product | null>(null);
+  const [variants, setVariants] = useState<any[]>([]);
+  const [editVariant, setEditVariant] = useState<any | null>(null);
+  const [vForm, setVForm] = useState({ name: "", sku: "", barcode: "", priceAdjustment: 0, stock: 0, trackStock: true });
+
+  // Per-product selling units (1 base unit = N pieces).
+  const [productUnits, setProductUnits] = useState<ProductUnit[]>([]);
+  const [unitDraft, setUnitDraft] = useState({ name: "", scale: 1, isBase: false, isDefault: false });
+  const [unitEditId, setUnitEditId] = useState<string | null>(null);
+  const [unitEdit, setUnitEdit] = useState({ name: "", scale: 1, isBase: false, isDefault: false });
+
+  const loadUnits = useCallback((productId: string) => {
+    api.get<ProductUnit[]>(`/products/${productId}/units`).then(setProductUnits).catch(() => setProductUnits([]));
+  }, []);
+
+  useEffect(() => {
+    if (editing) loadUnits(editing.id); else setProductUnits([]);
+  }, [editing, loadUnits]);
+
+  const addUnit = async () => {
+    if (!editing || !unitDraft.name.trim()) { toast("Unit name is required", "error"); return; }
+    try {
+      await api.post(`/products/${editing.id}/units`, { ...unitDraft, scale: Number(unitDraft.scale) || 1 });
+      loadUnits(editing.id);
+      setUnitDraft({ name: "", scale: 1, isBase: false, isDefault: false });
+      toast("Unit added!", "success");
+    } catch { toast("Failed to add unit", "error"); }
+  };
+
+  const saveUnitEdit = async (unitId: string) => {
+    if (!editing) return;
+    try {
+      await api.put(`/products/${editing.id}/units/${unitId}`, { ...unitEdit, scale: Number(unitEdit.scale) || 1 });
+      setUnitEditId(null);
+      loadUnits(editing.id);
+      toast("Unit updated!", "success");
+    } catch { toast("Failed to update unit", "error"); }
+  };
+
+  const deleteUnit = async (unitId: string) => {
+    if (!editing) return;
+    try {
+      await api.delete(`/products/${editing.id}/units/${unitId}`);
+      loadUnits(editing.id);
+      toast("Unit deleted", "success");
+    } catch { toast("Failed to delete unit", "error"); }
+  };
+
+  const openVariants = async (product: Product) => {
+    setVariantProduct(product);
+    setEditVariant(null);
+    setVForm({ name: "", sku: "", barcode: "", priceAdjustment: 0, stock: 0, trackStock: true });
+    try {
+      const data = await api.get<any[]>(`/variants/product/${product.id}`);
+      setVariants(data);
+    } catch { setVariants([]); }
+  };
+
+  const saveVariant = async () => {
+    if (!variantProduct) return;
+    try {
+      if (editVariant) {
+        await api.put(`/variants/${editVariant.id}`, vForm);
+      } else {
+        await api.post(`/variants/product/${variantProduct.id}`, vForm);
+      }
+      const data = await api.get<any[]>(`/variants/product/${variantProduct.id}`);
+      setVariants(data);
+      setEditVariant(null);
+      setVForm({ name: "", sku: "", barcode: "", priceAdjustment: 0, stock: 0, trackStock: true });
+    } catch { alert("Failed to save variant"); }
+  };
+
+  const deleteVariant = async (id: string) => {
+    if (!confirm("Delete this variant?")) return;
+    try {
+      await api.delete(`/variants/${id}`);
+      setVariants(variants.filter((v) => v.id !== id));
+    } catch { alert("Failed to delete variant"); }
+  };
+
+  // Recipe modal state
+  const [recipeProduct, setRecipeProduct] = useState<Product | null>(null);
+  const [recipeItems, setRecipeItems] = useState<RecipeItem[]>([]);
+  const [allIngredients, setAllIngredients] = useState<Ingredient[]>([]);
+  const [selectedIngredient, setSelectedIngredient] = useState("");
+  const [recipeQty, setRecipeQty] = useState(1);
+
+  useEffect(() => {
+    Promise.all([
+      api.get<Product[]>("/products"),
+      api.get<Category[]>("/categories"),
+      api.get<Ingredient[]>("/ingredients"),
+      cachedGet<any>("/settings").catch(() => ({ businessMode: "retail" })),
+      api.get<any[]>("/brands").catch(() => []),
+      api.get<any[]>("/units").catch(() => []),
+      api.get<any[]>("/tax-groups").catch(() => []),
+      api.get<any[]>("/suppliers").catch(() => []),
+    ]).then(([productsData, categoriesData, ingredientsData, settings, b, u, tg, supps]) => {
+      setProducts(productsData);
+      setCategories(categoriesData);
+      setAllIngredients(ingredientsData);
+      setBrands(b);
+      setUnits(u);
+      setTaxGroups(tg);
+      setSuppliers(supps);
+      if (settings?.businessMode) setBusinessMode(settings.businessMode);
+    }).finally(() => setLoading(false));
+  }, []);
+
+  const resetForm = () => ({
+    name: "",
+    categoryId: "",
+    sellingPrice: 0,
+    stock: 0,
+    costPrice: 0,
+    sku: "",
+    barcode: "",
+    image: "",
+    isActive: true,
+    isTaxable: true,
+    brandId: "",
+    unitId: "",
+    taxGroupId: "",
+    trackStock: false,
+    type: "standard",
+    fallbackColor: "",
+    tags: "",
+    reorderLevel: 0,
+    targetStock: 0,
+    minimumOrderQty: 0,
+    orderMultiple: 0,
+    preferredSupplierId: "",
+    masterProductId: "",
+  });
+
+  const handleSave = async () => {
+    try {
+      if (editing) {
+        const updated = await api.put<Product>(`/products/${editing.id}`, form);
+        setProducts(products.map((p) => (p.id === editing.id ? updated : p)));
+      } else {
+        const created = await api.post<Product>("/products", form);
+        setProducts([created, ...products]);
+      }
+      setShowForm(false);
+      setEditing(null);
+      toast(editing ? "Product updated!" : "Product created!", "success");
+    } catch (err) {
+      console.error("Failed to save product", err);
+      toast("Failed to save product", "error");
+    }
+  };
+
+  const printLabel = (product: Product) => {
+    const label = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Label - ${product.name}</title>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Barcode+39&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Courier New',monospace;display:flex;justify-content:center;align-items:center;min-height:100vh;padding:20px}
+.label{width:210px;height:110px;border:2px solid #000;border-radius:6px;padding:10px;text-align:center;display:flex;flex-direction:column;justify-content:center}
+.name{font-size:16px;font-weight:bold;margin-bottom:4px}
+.sku{font-size:11px;color:#666;margin-bottom:6px}
+.barcode{font-family:'Libre Barcode 39','Courier New',monospace;font-size:28px;letter-spacing:2px;margin-bottom:4px;border-top:1px dashed #ccc;padding-top:6px}
+.price{font-size:18px;font-weight:bold}
+@media print{body{padding:0;min-height:auto}.label{border:none;border-radius:0}}
+</style></head><body>
+<div class="label">
+<div class="name">${product.name}</div>
+<div class="sku">${product.sku || ""}</div>
+${product.barcode ? `<div class="barcode">*${product.barcode}*</div>` : `<div style="font-size:10px;color:#999;border-top:1px dashed #ccc;padding-top:6px">SKU: ${product.sku || "N/A"}</div>`}
+<div class="price">MVR ${product.sellingPrice.toFixed(2)}</div>
+</div></body></html>`;
+    const frame = frameRef.current;
+    if (!frame) return;
+    const doc = frame.contentDocument || frame.contentWindow!.document;
+    doc.open(); doc.write(label); doc.close();
+    setTimeout(() => { frame.contentWindow!.focus(); frame.contentWindow!.print(); }, 250);
+  };
+
+  const printBatchLabels = () => {
+    const selected = products.filter((p) => selectedIds.has(p.id));
+    if (selected.length === 0) return;
+    const labels = selected.map((p) => `
+      <div class="label">
+        <div class="name">${p.name}</div>
+        <div class="sku">${p.sku || ""}</div>
+        ${p.barcode ? `<div class="barcode">*${p.barcode}*</div>` : `<div style="font-size:10px;color:#999;border-top:1px dashed #ccc;padding-top:6px">SKU: ${p.sku || "N/A"}</div>`}
+        <div class="price">MVR ${p.sellingPrice.toFixed(2)}</div>
+      </div>`).join("");
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Labels (${selected.length})</title>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Barcode+39&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Courier New',monospace;padding:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,210px);gap:12px;justify-content:center}
+.label{width:210px;height:110px;border:2px solid #000;border-radius:6px;padding:10px;text-align:center;display:flex;flex-direction:column;justify-content:center}
+.name{font-size:16px;font-weight:bold;margin-bottom:4px}
+.sku{font-size:11px;color:#666;margin-bottom:6px}
+.barcode{font-family:'Libre Barcode 39','Courier New',monospace;font-size:28px;letter-spacing:2px;margin-bottom:4px;border-top:1px dashed #ccc;padding-top:6px}
+.price{font-size:18px;font-weight:bold}
+@media print{body{padding:12px}.label{border:none;border-radius:0}}
+</style></head><body><div class="grid">${labels}</div></body></html>`;
+    const frame = frameRef.current;
+    if (!frame) return;
+    const doc = frame.contentDocument || frame.contentWindow!.document;
+    doc.open(); doc.write(html); doc.close();
+    setTimeout(() => { frame.contentWindow!.focus(); frame.contentWindow!.print(); }, 250);
+  };
+
+  const handleDuplicate = (product: Product) => {
+    setEditing(null);
+    setForm({
+      name: `${product.name} (Copy)`,
+      categoryId: product.category?.id || "",
+      sellingPrice: product.sellingPrice,
+      stock: 0,
+      costPrice: product.costPrice || 0,
+      sku: product.sku ? `${product.sku}-COPY` : "",
+      barcode: product.barcode || "",
+      image: "",
+      isActive: true,
+      isTaxable: product.isTaxable ?? true,
+      brandId: (product as any).brandId || "",
+      unitId: (product as any).unitId || "",
+      taxGroupId: (product as any).taxGroupId || "",
+      trackStock: product.trackStock,
+      type: (product as any).type || "standard",
+      fallbackColor: "",
+      tags: "",
+      reorderLevel: 0, targetStock: 0, minimumOrderQty: 0, orderMultiple: 0, preferredSupplierId: "",
+      masterProductId: (product as any).masterProductId || "",
+    });
+    setShowForm(true);
+  };
+
+  const handleEdit = (product: Product) => {
+    setEditing(product);
+    setForm({
+      name: product.name,
+      categoryId: product.category?.id || "",
+      sellingPrice: product.sellingPrice,
+      stock: product.stock,
+      costPrice: product.costPrice || 0,
+      sku: product.sku || "",
+      barcode: product.barcode || "",
+      image: (product as any).image || "",
+      isActive: product.isActive ?? true,
+      isTaxable: product.isTaxable ?? true,
+      brandId: (product as any).brandId || "",
+      unitId: (product as any).unitId || "",
+      taxGroupId: (product as any).taxGroupId || "",
+      trackStock: product.trackStock,
+      type: (product as any).type || "standard",
+      fallbackColor: (product as any).fallbackColor || "",
+      tags: (product as any).tags || "",
+      reorderLevel: (product as any).reorderLevel ?? 0,
+      targetStock: (product as any).targetStock ?? 0,
+      minimumOrderQty: (product as any).minimumOrderQty ?? 0,
+      orderMultiple: (product as any).orderMultiple ?? 0,
+      preferredSupplierId: (product as any).preferredSupplierId || "",
+      masterProductId: (product as any).masterProductId || "",
+    });
+    setShowForm(true);
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!confirm("Delete this product permanently?")) return;
+    try {
+      await api.delete(`/products/${id}`);
+      setProducts(products.filter((p) => p.id !== id));
+      toast("Product deleted!", "success");
+    } catch (err) {
+      console.error("Failed to delete product", err);
+      toast("Failed to delete product", "error");
+    }
+  };
+
+  const handleToggleActive = async (product: Product) => {
+    const newActive = !(product.isActive ?? true);
+    try {
+      const updated = await api.put<Product>(`/products/${product.id}`, { isActive: newActive });
+      setProducts(products.map((p) => (p.id === product.id ? updated : p)));
+      toast(newActive ? "Product restored!" : "Product archived", "success");
+    } catch { toast("Failed to update product", "error"); }
+  };
+
+  const handleBarcodeLookup = async () => {
+    if (!form.barcode.trim()) return;
+    setBarcodeLoading(true);
+    setBarcodeFound(null);
+    try {
+      const gp = await api.get<any>(`/global-products/barcode/${encodeURIComponent(form.barcode.trim())}`);
+      if (gp) {
+        const matchedBrand = brands.find((b) => b.name.toLowerCase() === (gp.brand || "").toLowerCase());
+        setForm((prev) => ({
+          ...prev,
+          name: gp.name || prev.name,
+          categoryId: gp.category ? categories.find((c) => c.name === gp.category)?.id || prev.categoryId : prev.categoryId,
+          brandId: matchedBrand?.id || prev.brandId,
+          image: gp.imageUrl || prev.image,
+          masterProductId: gp.id || prev.masterProductId,
+        }));
+        setBarcodeFound({ name: gp.name, brand: gp.brand, category: gp.category, imageUrl: gp.imageUrl });
+      } else {
+        toast("No global product found for this barcode", "error");
+      }
+    } catch {
+      toast("Lookup failed", "error");
+    }
+    setBarcodeLoading(false);
+  };
+
+  // ─── Recipe management ────────────────────────────────────
+
+  const openRecipe = async (product: Product) => {
+    setRecipeProduct(product);
+    setSelectedIngredient("");
+    setRecipeQty(1);
+    try {
+      const items = await api.get<RecipeItem[]>(
+        `/products/${product.id}/recipe`
+      );
+      setRecipeItems(items);
+    } catch {
+      setRecipeItems([]);
+    }
+  };
+
+  const addRecipeItem = async () => {
+    if (!recipeProduct || !selectedIngredient) return;
+    try {
+      const item = await api.post<RecipeItem>(
+        `/products/${recipeProduct.id}/recipe`,
+        { ingredientId: selectedIngredient, quantity: recipeQty }
+      );
+      setRecipeItems(
+        recipeItems.some((r) => r.ingredient.id === selectedIngredient)
+          ? recipeItems.map((r) =>
+              r.ingredient.id === selectedIngredient ? item : r
+            )
+          : [...recipeItems, item]
+      );
+      setSelectedIngredient("");
+      setRecipeQty(1);
+    } catch (err) {
+      console.error("Failed to add recipe item", err);
+    }
+  };
+
+  const removeRecipeItem = async (ingredientId: string) => {
+    if (!recipeProduct) return;
+    try {
+      await api.delete(
+        `/products/${recipeProduct.id}/recipe/${ingredientId}`
+      );
+      setRecipeItems(
+        recipeItems.filter((r) => r.ingredient.id !== ingredientId)
+      );
+    } catch (err) {
+      console.error("Failed to remove recipe item", err);
+    }
+  };
+
+  const recipeCost = recipeItems.reduce(
+    (sum, r) => sum + r.ingredient.costPrice * r.quantity,
+    0
+  );
+
+  if (loading) return <p className="text-slate-500">Loading products...</p>;
+
+  const visibleProducts = showArchived
+    ? products.filter((p) => p.isActive === false)
+    : products.filter((p) => p.isActive !== false);
+  const totalPages = Math.ceil(visibleProducts.length / pageSize);
+  const pageData = visibleProducts.slice((page - 1) * pageSize, page * pageSize);
+
+  return (
+    <div>
+      <div className="page-header">
+        <h2 className="page-title">Products</h2>
+        <div className="flex flex-wrap gap-2">
+          <Button variant={showArchived ? "warning-soft" : "secondary"} size="sm" onClick={() => setShowArchived(!showArchived)}>
+            {showArchived ? <><Package className="w-4 h-4 inline-block" /> Show Active</> : <><Folder className="w-4 h-4 inline-block" /> Show Archived</>}
+          </Button>
+          <label className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-medium cursor-pointer transition bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 ${importLoading ? "opacity-50" : ""}`}>
+            <Download className="w-4 h-4 inline-block" /> Import CSV
+            <input type="file" accept=".csv" className="hidden" onChange={async (e) => {
+              const file = e.target.files?.[0]; if (!file) return;
+              setImportLoading(true); setImportResult(null);
+              try {
+                const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+                const token = localStorage.getItem("token");
+                const fd = new FormData(); fd.append("file", file);
+                const res = await fetch(`${API_BASE}/products/import`, { method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, body: fd });
+                const result = await res.json();
+                setImportResult(result);
+                if (result.created > 0) {
+                  const updated = await api.get<any[]>("/products"); setProducts(updated);
+                }
+              } catch { toast("Import failed", "error"); }
+              setImportLoading(false); e.target.value = "";
+            }} />
+          </label>
+          <Button variant="secondary" size="sm" onClick={() => { setShowBulkPrice(true); setBulkCategory(""); setBulkValue(0); setBulkAction("increase"); setBulkMode("pct"); }}>
+            <Banknote className="w-4 h-4 inline-block" /> Bulk Price
+          </Button>
+          {selectedIds.size > 0 && (
+            <Button size="sm" variant="success" onClick={() => { printBatchLabels(); setSelectedIds(new Set()); }}>
+              <Bookmark className="w-4 h-4 inline-block" /> Print Labels ({selectedIds.size})
+            </Button>
+          )}
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setForm({ ...resetForm(), sku: generateSku() });
+              setShowForm(true);
+            }}
+          >
+            + Add Product
+          </Button>
+        </div>
+      </div>
+
+      {showForm && (
+        <Card className="mb-6">
+          <CardBody>
+            <h3 className="font-bold mb-4">
+              {editing ? "Edit Product" : "New Product"}
+            </h3>
+            {/* Product Type */}
+            <div className="mb-2">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">Product Type</p>
+              <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2">
+                {PRODUCT_TYPES.map((t) => (
+                  <button key={t.key} type="button" onClick={() => setForm({ ...form, type: t.key })}
+                    className={`text-left p-2.5 rounded-xl border-2 transition text-xs ${form.type === t.key ? "border-sales bg-sales-light dark:bg-sales/20" : "border-slate-200 hover:border-slate-300 dark:border-slate-700"}`}>
+                    <p className="font-semibold text-slate-800 dark:text-slate-100 text-sm">{t.label}</p>
+                    <p className="text-xs text-slate-400 mt-0.5">{t.desc}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="md:col-span-2">
+                <Label>Name *</Label>
+                <Input placeholder="Product name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              </div>
+              <Field>
+                <Select value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })}>
+                  <option value="">No category</option>
+                  {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </Select>
+              </Field>
+              <Field>
+                <Select value={form.brandId} onChange={(e) => setForm({ ...form, brandId: e.target.value })}>
+                  <option value="">No brand</option>
+                  {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                </Select>
+              </Field>
+              <Field><Input type="number" placeholder="Selling Price *" value={form.sellingPrice || ""} onChange={(e) => setForm({ ...form, sellingPrice: Number(e.target.value) })} /></Field>
+              <Field><Input type="number" placeholder="Cost Price" value={form.costPrice || ""} onChange={(e) => setForm({ ...form, costPrice: Number(e.target.value) })} /></Field>
+              <Field><Input placeholder="SKU" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></Field>
+              <div>
+                <Label>Barcode</Label>
+                <div className="flex gap-2">
+                  <Input placeholder="Barcode" value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} />
+                  <Button type="button" variant="secondary" size="sm" onClick={handleBarcodeLookup} disabled={!form.barcode.trim() || barcodeLoading}>Lookup</Button>
+                </div>
+              </div>
+              {barcodeFound && (
+                <div className="md:col-span-4 bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 rounded-xl px-4 py-3 text-sm text-green-800 dark:text-green-400 flex items-center gap-3">
+                  {barcodeFound.imageUrl && <img src={barcodeFound.imageUrl} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />}
+                  <div>Found: <strong>{barcodeFound.name}</strong>{barcodeFound.brand && <span> by {barcodeFound.brand}</span>}{barcodeFound.category && <span> · {barcodeFound.category}</span>}<span className="ml-2 text-xs bg-green-200 dark:bg-green-900 px-1.5 py-0.5 rounded">Linked to Master Catalog</span></div>
+                </div>
+              )}
+              <Field><Input type="number" placeholder="Stock" value={form.stock || ""} onChange={(e) => setForm({ ...form, stock: Number(e.target.value) })} /></Field>
+              <Field><Input placeholder="Tags (comma separated)" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} /></Field>
+              <Field>
+                <Select value={form.unitId} onChange={(e) => setForm({ ...form, unitId: e.target.value })}>
+                  <option value="">No unit</option>
+                  {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                </Select>
+              </Field>
+              <Field>
+                <Select value={form.taxGroupId} onChange={(e) => setForm({ ...form, taxGroupId: e.target.value })}>
+                  <option value="">No tax group</option>
+                  {taxGroups.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.rate}%)</option>)}
+                </Select>
+              </Field>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.trackStock} onChange={(e) => setForm({ ...form, trackStock: e.target.checked })} className="w-4 h-4 accent-sales" /> Track Stock</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isTaxable} onChange={(e) => setForm({ ...form, isTaxable: e.target.checked })} className="w-4 h-4 accent-sales" /> Taxable</label>
+              {form.trackStock && (
+                <div className="md:col-span-4 border-t pt-3 mt-1">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Reorder Settings</p>
+                  <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                    <div><Label className="text-slate-400">Reorder Level</Label><Input type="number" value={form.reorderLevel || ""} onChange={(e) => setForm({ ...form, reorderLevel: Number(e.target.value) })} /></div>
+                    <div><Label className="text-slate-400">Target Stock</Label><Input type="number" value={form.targetStock || ""} onChange={(e) => setForm({ ...form, targetStock: Number(e.target.value) })} /></div>
+                    <div><Label className="text-slate-400">Min Order Qty</Label><Input type="number" value={form.minimumOrderQty || ""} onChange={(e) => setForm({ ...form, minimumOrderQty: Number(e.target.value) })} /></div>
+                    <div><Label className="text-slate-400">Order Multiple</Label><Input type="number" value={form.orderMultiple || ""} onChange={(e) => setForm({ ...form, orderMultiple: Number(e.target.value) })} /></div>
+                    <div>
+                      <Label className="text-slate-400">Preferred Supplier</Label>
+                      <Select value={form.preferredSupplierId} onChange={(e) => setForm({ ...form, preferredSupplierId: e.target.value })}>
+                        <option value="">None</option>
+                        {suppliers.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                      </Select>
+                    </div>
+                  </div>
+                </div>
+              )}
+              {/* Per-product selling units (editing only — units belong to a saved product) */}
+              {editing && (
+                <div className="md:col-span-4 border-t pt-3 mt-1">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Selling Units <span className="normal-case font-normal text-slate-400">(e.g. 1 case = 24 pcs)</span></p>
+                  <div className="space-y-1.5 mb-2">
+                    {productUnits.map((u) => (
+                      <div key={u.id} className="flex items-center gap-2 text-sm">
+                        {unitEditId === u.id ? (
+                          <>
+                            <Input className="!w-28" value={unitEdit.name} onChange={(e) => setUnitEdit({ ...unitEdit, name: e.target.value })} placeholder="Name" />
+                            <Input className="!w-20" type="number" step="0.01" value={unitEdit.scale} onChange={(e) => setUnitEdit({ ...unitEdit, scale: Number(e.target.value) })} title="Pieces per unit" />
+                            <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitEdit.isBase} onChange={(e) => setUnitEdit({ ...unitEdit, isBase: e.target.checked })} /> base</label>
+                            <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitEdit.isDefault} onChange={(e) => setUnitEdit({ ...unitEdit, isDefault: e.target.checked })} /> POS default</label>
+                            <Button size="xs" onClick={() => saveUnitEdit(u.id)}>Save</Button>
+                            <Button size="xs" variant="secondary" onClick={() => setUnitEditId(null)}>Cancel</Button>
+                          </>
+                        ) : (
+                          <>
+                            <span className="font-medium w-28 truncate">{u.name}</span>
+                            <span className="text-slate-500 dark:text-slate-400">× {u.scale}</span>
+                            {u.isBase && <Badge variant="neutral">base</Badge>}
+                            {u.isDefault && <Badge variant="primary">POS default</Badge>}
+                            <button type="button" className="text-sales text-xs font-medium" onClick={() => { setUnitEditId(u.id); setUnitEdit({ name: u.name, scale: u.scale, isBase: u.isBase, isDefault: u.isDefault }); }}>Edit</button>
+                            <button type="button" className="text-red-500 text-xs font-medium hover:text-red-700" onClick={() => deleteUnit(u.id)}>Delete</button>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                    {productUnits.length === 0 && <p className="text-xs text-slate-400">No units defined — the product sells in single pieces.</p>}
+                  </div>
+                  <div className="flex items-center gap-2 text-sm">
+                    <Input className="!w-28" value={unitDraft.name} onChange={(e) => setUnitDraft({ ...unitDraft, name: e.target.value })} placeholder="New unit name" />
+                    <Input className="!w-20" type="number" step="0.01" value={unitDraft.scale} onChange={(e) => setUnitDraft({ ...unitDraft, scale: Number(e.target.value) })} title="Pieces per unit" />
+                    <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitDraft.isBase} onChange={(e) => setUnitDraft({ ...unitDraft, isBase: e.target.checked })} /> base</label>
+                    <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitDraft.isDefault} onChange={(e) => setUnitDraft({ ...unitDraft, isDefault: e.target.checked })} /> POS default</label>
+                    <Button size="xs" onClick={addUnit}>Add unit</Button>
+                  </div>
+                </div>
+              )}
+              {/* Fallback Color */}
+              <div>
+                <Label>Fallback Color</Label>
+                <div className="flex gap-1.5 flex-wrap">
+                  {COLOR_OPTIONS.map((c) => (
+                    <button key={c} type="button" onClick={() => setForm({ ...form, fallbackColor: form.fallbackColor === c ? "" : c })}
+                      className={`w-7 h-7 rounded-lg transition-all ${form.fallbackColor === c ? "ring-2 ring-offset-2 ring-slate-800 scale-110" : ""}`} style={{ backgroundColor: c }} />
+                  ))}
+                </div>
+              </div>
+              <div className="md:col-span-2">
+                <Label>Product Image</Label>
+                <div className="flex items-center gap-3">
+                  {form.image && <img src={form.image.startsWith("data:") ? form.image : (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000") + form.image} alt="" className="w-16 h-16 rounded-lg object-cover border" />}
+                  <input type="file" accept="image/*" onChange={(e) => {
+                    const file = e.target.files?.[0]; if (!file) return;
+                    if (editing) {
+                      const fd = new FormData(); fd.append("file", file);
+                      const token = localStorage.getItem("token");
+                      fetch((process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000") + "/products/" + editing.id + "/upload-image", { method: "POST", headers: token ? { Authorization: "Bearer " + token } : {}, body: fd }).then(async (res) => { const updated = await res.json(); setForm({ ...form, image: updated.image }); toast("Image uploaded!", "success"); }).catch(() => toast("Upload failed", "error"));
+                    } else { const reader = new FileReader(); reader.onload = () => setForm({ ...form, image: reader.result as string }); reader.readAsDataURL(file); }
+                  }} className="text-sm text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-sales-light file:text-sales hover:file:bg-sales-light" />
+                  {form.image && <button onClick={() => setForm({ ...form, image: "" })} className="text-xs text-red-500 hover:text-red-700">Remove</button>}
+                </div>
+              </div>
+            </div>
+            <div className="flex gap-2 mt-4">
+              <Button onClick={handleSave}>
+                {editing ? "Update" : "Save"}
+              </Button>
+              <Button variant="secondary"
+                onClick={() => {
+                  setShowForm(false);
+                  setEditing(null);
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </CardBody>
+        </Card>
+      )}
+
+      <TableContainer>
+        {selectedIds.size > 0 && (
+          <div className="flex flex-wrap items-center gap-2 px-5 py-3 bg-sales-light dark:bg-sales/20 border-b border-sales/20 dark:border-sales/30">
+            <span className="text-sm text-sales dark:text-sales font-medium">{selectedIds.size} selected</span>
+            <Button size="xs" variant="warning-soft" onClick={async () => {
+              if (!confirm(`Archive ${selectedIds.size} products?`)) return;
+              try { await api.post("/products/batch-archive", { ids: [...selectedIds] }); setSelectedIds(new Set()); const r = await api.get<Product[]>("/products"); setProducts(r); toast("Archived!", "success"); } catch { toast("Failed", "error"); }
+            }}>Archive Selected</Button>
+            <Button size="xs" variant="danger-soft" onClick={async () => {
+              if (!confirm(`Permanently delete ${selectedIds.size} products? This cannot be undone.`)) return;
+              try { await api.post("/products/batch-delete", { ids: [...selectedIds] }); setSelectedIds(new Set()); const r = await api.get<Product[]>("/products"); setProducts(r); toast("Deleted!", "success"); } catch { toast("Failed", "error"); }
+            }}>Delete Selected</Button>
+            <Button size="xs" variant="secondary" className="ml-auto" onClick={() => setSelectedIds(new Set())}>Clear</Button>
+          </div>
+        )}
+        <TableScroll>
+          <Table>
+            <THead>
+              <Tr>
+                <Th className="w-10">
+                  <input type="checkbox" className="w-4 h-4 accent-sales"
+                    checked={pageData.length > 0 && selectedIds.size === pageData.length}
+                    onChange={() => {
+                      if (selectedIds.size === pageData.length) setSelectedIds(new Set());
+                      else setSelectedIds(new Set(pageData.map((p) => p.id)));
+                    }} />
+                </Th>
+                <Th>Name</Th>
+                <Th>SKU</Th>
+                <Th>Barcode</Th>
+                <Th>Type</Th>
+                <Th>Brand</Th>
+                <Th>Unit</Th>
+                <Th>Category</Th>
+                <Th>Price</Th>
+                <Th>Cost</Th>
+                <Th>Tax</Th>
+                <Th>Stock</Th>
+                <Th>Actions</Th>
+              </Tr>
+            </THead>
+            <TBody>
+              {pageData.map((p) => (
+                <Tr key={p.id} className={selectedIds.has(p.id) ? "bg-sales-light dark:bg-sales/15" : ""}>
+                  <Td>
+                    <input type="checkbox" className="w-4 h-4 accent-sales"
+                      checked={selectedIds.has(p.id)}
+                      onChange={() => {
+                        const next = new Set(selectedIds);
+                        if (next.has(p.id)) next.delete(p.id); else next.add(p.id);
+                        setSelectedIds(next);
+                      }} />
+                  </Td>
+                  <Td className="font-medium">{p.name}</Td>
+                  <Td className="text-slate-500">{p.sku || "-"}</Td>
+                  <Td className="text-slate-500 font-mono text-xs">{p.barcode || "-"}</Td>
+                  <Td><Badge variant="neutral" className="capitalize">{((p as any).type || "standard").replace("_", " ")}</Badge></Td>
+                  <Td className="text-slate-500 text-sm">{(p as any).brand?.name || "-"}</Td>
+                  <Td className="text-slate-500 text-sm">{(p as any).unit?.name || "-"}</Td>
+                  <Td className="text-slate-500">{p.category?.name || "-"}</Td>
+                  <Td>MVR {p.sellingPrice}</Td>
+                  <Td>{p.costPrice ? `MVR ${p.costPrice}` : "-"}</Td>
+                  <Td>
+                    <Badge variant={p.isTaxable !== false ? "success" : "neutral"}>
+                      {p.isTaxable !== false ? "Taxable" : "Non-tax"}
+                    </Badge>
+                  </Td>
+                  <Td>
+                    <Badge variant={!p.trackStock ? "neutral" : p.stock > 10 ? "success" : "danger"}>
+                      {p.trackStock ? p.stock : "N/A"}
+                    </Badge>
+                  </Td>
+                  <Td className="space-x-3 whitespace-nowrap">
+                    <Button variant="ghost" size="xs" className="text-emerald-600 hover:text-emerald-800" onClick={() => printLabel(p)}>Label</Button>
+                    <Button variant="ghost" size="xs" className="text-sales hover:text-sales" onClick={() => handleEdit(p)}>Edit</Button>
+                    <Button variant="ghost" size="xs" className="text-blue-600 hover:text-blue-800" onClick={() => handleDuplicate(p)}>Duplicate</Button>
+                    <Button variant="ghost" size="xs" className="text-purple-600 hover:text-purple-800" onClick={() => openVariants(p)}>Variants</Button>
+                    {isRecipeMode && <Button variant="ghost" size="xs" className="text-green-600 hover:text-green-800" onClick={() => openRecipe(p)}>Recipe</Button>}
+                    <Button variant="ghost" size="xs"
+                      className={p.isActive === false ? "text-emerald-600 hover:text-emerald-800" : "text-amber-600 hover:text-amber-800"}
+                      onClick={() => handleToggleActive(p)}>
+                      {p.isActive === false ? "Restore" : "Archive"}
+                    </Button>
+                    <Button variant="ghost" size="xs" className="text-red-600 hover:text-red-800" onClick={() => handleDelete(p.id)}>Delete</Button>
+                  </Td>
+                </Tr>
+              ))}
+              {pageData.length === 0 && (
+                <Tr><Td colSpan={13}><EmptyState icon={<Package className="w-8 h-8" />} title="No products found" /></Td></Tr>
+              )}
+            </TBody>
+          </Table>
+        </TableScroll>
+      </TableContainer>
+
+      <div className="flex flex-wrap items-center gap-3 text-sm text-slate-500 mt-2">
+        <a href={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}/templates/product-import-template.csv`} download className="text-sales hover:text-sales font-medium"><Download className="w-4 h-4 inline-block" /> Download CSV Template</a>
+        <Button variant="ghost" size="sm" className="text-green-600 hover:text-green-800" onClick={() => {
+          const header = "Name,SKU,Barcode,SellingPrice,CostPrice,Category,Stock,Taxable\n";
+          const rows = products.map((p) => `"${p.name}","${p.sku || ""}","${p.barcode || ""}",${p.sellingPrice},${p.costPrice || 0},"${p.category?.name || ""}",${p.trackStock ? p.stock : 0},${p.isTaxable !== false ? "Yes" : "No"}`).join("\n");
+          const blob = new Blob(["\uFEFF" + header + rows], { type: "text/csv;charset=utf-8;" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a"); a.href = url; a.download = "products-export.csv"; a.click();
+          URL.revokeObjectURL(url);
+        }}><FileSpreadsheet className="w-4 h-4 inline-block" /> Export CSV</Button>
+        <Button variant="ghost" size="sm" className="text-purple-600 hover:text-purple-800" onClick={async () => {
+          if (!confirm("Generate barcodes for all products without one?")) return;
+          try { const r = await api.post<{ count: number }>("/products/batch-generate-barcodes", {}); toast(`${r.count} barcodes generated!`, "success"); const refreshed = await api.get<Product[]>("/products"); setProducts(refreshed); } catch { toast("Failed", "error"); }
+        }}><Bookmark className="w-4 h-4 inline-block" /> Generate Barcodes</Button>
+      </div>
+
+      {/* Bulk Price Update Modal */}
+      <Modal
+        open={showBulkPrice}
+        onClose={() => setShowBulkPrice(false)}
+        title="Bulk Price Update"
+        size="sm"
+        footer={
+          <Button onClick={async () => {
+            if (!bulkValue || bulkValue <= 0) { toast("Enter a value", "error"); return; }
+            setBulkRunning(true);
+            try {
+              const target = bulkCategory ? products.filter(p => p.category?.id === bulkCategory) : products;
+              let updated = 0;
+              for (const p of target) {
+                let newPrice = p.sellingPrice;
+                if (bulkAction === "set") {
+                  newPrice = bulkValue;
+                } else if (bulkMode === "pct") {
+                  const factor = bulkAction === "increase" ? (1 + bulkValue / 100) : (1 - bulkValue / 100);
+                  newPrice = Math.round(p.sellingPrice * factor * 100) / 100;
+                } else {
+                  newPrice = bulkAction === "increase" ? p.sellingPrice + bulkValue : p.sellingPrice - bulkValue;
+                }
+                if (newPrice < 0) newPrice = 0;
+                await api.put(`/products/${p.id}`, { sellingPrice: newPrice });
+                updated++;
+              }
+              const refreshed = await api.get<any[]>("/products"); setProducts(refreshed);
+              setShowBulkPrice(false);
+              toast(`${updated} products updated!`, "success");
+            } catch { toast("Bulk update failed", "error"); }
+            setBulkRunning(false);
+          }} loading={bulkRunning} disabled={bulkRunning || bulkValue <= 0}>
+            {bulkRunning ? "Updating..." : "Apply to All"}
+          </Button>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="Category (leave empty for all)">
+            <Select value={bulkCategory} onChange={(e) => setBulkCategory(e.target.value)}>
+              <option value="">All Categories</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </Select>
+          </Field>
+          <Field label="Action">
+            <div className="flex gap-2">
+              {(["increase", "decrease", "set"] as const).map((a) => (
+                <FilterChip key={a} active={bulkAction === a} onClick={() => setBulkAction(a)} className="capitalize">{a}</FilterChip>
+              ))}
+            </div>
+          </Field>
+          <Field label="Mode">
+            <div className="flex gap-2">
+              <FilterChip active={bulkMode === "pct"} onClick={() => setBulkMode("pct")}>Percentage (%)</FilterChip>
+              <FilterChip active={bulkMode === "fixed"} onClick={() => setBulkMode("fixed")}>Fixed Amount</FilterChip>
+            </div>
+          </Field>
+          <Field label={bulkMode === "pct" ? "Percentage" : "Amount (MVR)"}>
+            <Input type="number" value={bulkValue || ""} onChange={(e) => setBulkValue(Number(e.target.value))} />
+          </Field>
+          <p className="text-xs text-slate-500">Affected products: {products.filter(p => !bulkCategory || p.category?.id === bulkCategory).length}</p>
+        </div>
+      </Modal>
+
+      {/* Import Result Modal */}
+      <Modal
+        open={!!importResult}
+        onClose={() => setImportResult(null)}
+        title="Import Results"
+        size="sm"
+        footer={<Button variant="secondary" onClick={() => setImportResult(null)}>Close</Button>}
+      >
+        {importResult && (
+          <>
+            <p className="text-sm text-slate-500 mb-4">{importResult.created} of {importResult.total} products created successfully.</p>
+            {importResult.created > 0 && <p className="text-sm text-green-600 font-medium mb-3"><Check className="w-4 h-4 inline-block" /> {importResult.created} created</p>}
+            {importResult.errors.length > 0 && (
+              <div className="max-h-40 overflow-y-auto space-y-1 mb-3">
+                <p className="text-sm text-red-600 font-medium">Errors ({importResult.errors.length}):</p>
+                {importResult.errors.map((e, i) => (
+                  <p key={i} className="text-xs text-red-500">Row {e.row}: {e.message}</p>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </Modal>
+
+      <iframe ref={frameRef} style={{ position: "absolute", width: 0, height: 0, border: "none" }} title="label-print-frame" />
+
+      <Pagination page={page} totalPages={totalPages} onPageChange={setPage} totalItems={visibleProducts.length} />
+
+      {/* ─── Variant Modal ──────────────────────────────────── */}
+      <Modal
+        open={!!variantProduct}
+        onClose={() => setVariantProduct(null)}
+        title={variantProduct ? `Variants — ${variantProduct.name}` : ""}
+        size="lg"
+      >
+        <div className="flex flex-wrap gap-2 mb-4">
+          <Input placeholder="Name" value={vForm.name} onChange={(e) => setVForm({ ...vForm, name: e.target.value })} className="flex-1 min-w-[120px]" />
+          <Input placeholder="SKU" value={vForm.sku} onChange={(e) => setVForm({ ...vForm, sku: e.target.value })} className="w-24" />
+          <Input placeholder="Barcode" value={vForm.barcode} onChange={(e) => setVForm({ ...vForm, barcode: e.target.value })} className="w-24" />
+          <Input type="number" placeholder="Price adj." value={vForm.priceAdjustment || ""} onChange={(e) => setVForm({ ...vForm, priceAdjustment: Number(e.target.value) })} className="w-24" />
+          <Input type="number" placeholder="Stock" value={vForm.stock || ""} onChange={(e) => setVForm({ ...vForm, stock: Number(e.target.value) })} className="w-20" />
+          <Button onClick={saveVariant} size="sm">
+            {editVariant ? "Update" : "Add"}
+          </Button>
+          {editVariant && (
+            <Button variant="secondary" size="sm" onClick={() => { setEditVariant(null); setVForm({ name: "", sku: "", barcode: "", priceAdjustment: 0, stock: 0, trackStock: true }); }}>
+              Cancel
+            </Button>
+          )}
+        </div>
+
+        <div className="divide-y dark:divide-slate-700 max-h-60 overflow-y-auto">
+          {variants.length === 0 && <p className="text-slate-400 text-sm py-4 text-center">No variants yet.</p>}
+          {variants.map((v) => (
+            <div key={v.id} className="flex items-center justify-between py-3">
+              <div>
+                <p className="font-medium text-sm">{v.name}</p>
+                <p className="text-xs text-slate-500">{v.sku && `SKU: ${v.sku}`}{v.barcode && ` | Barcode: ${v.barcode}`} | Adj: MVR {v.priceAdjustment.toFixed(2)} | Stock: {v.trackStock ? v.stock : "N/A"}</p>
+              </div>
+              <div className="flex gap-2">
+                <Button variant="ghost" size="sm" className="text-sales hover:text-sales" onClick={() => { setEditVariant(v); setVForm({ name: v.name, sku: v.sku || "", barcode: v.barcode || "", priceAdjustment: v.priceAdjustment, stock: v.stock, trackStock: v.trackStock }); }}>Edit</Button>
+                <Button variant="ghost" size="sm" className="text-red-500 hover:text-red-700" onClick={() => deleteVariant(v.id)}>✕</Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </Modal>
+
+      {/* ─── Recipe Modal ──────────────────────────────────── */}
+      <Modal
+        open={!!recipeProduct}
+        onClose={() => setRecipeProduct(null)}
+        title={recipeProduct ? `Recipe — ${recipeProduct.name}` : ""}
+        size="lg"
+      >
+        {recipeProduct && (
+          <>
+            <p className="text-sm text-slate-500 mb-4">
+              Selling Price: MVR {recipeProduct.sellingPrice.toFixed(2)}
+              {" | "}
+              Recipe Cost:{" "}
+              <span className={recipeCost <= recipeProduct.sellingPrice ? "text-green-600 font-bold" : "text-red-600 font-bold"}>
+                MVR {recipeCost.toFixed(2)}
+              </span>
+              {" | "}
+              Margin:{" "}
+              {recipeProduct.sellingPrice > 0
+                ? (((recipeProduct.sellingPrice - recipeCost) / recipeProduct.sellingPrice) * 100).toFixed(1)
+                : 0}
+              %
+            </p>
+
+            <div className="flex gap-2 mb-4">
+              <Select
+                value={selectedIngredient}
+                onChange={(e) => setSelectedIngredient(e.target.value)}
+              >
+                <option value="">Select ingredient...</option>
+                {allIngredients
+                  .filter((i) => i.isActive !== false)
+                  .map((i) => (
+                    <option key={i.id} value={i.id}>
+                      {i.name} ({i.unit}) — MVR {i.costPrice.toFixed(2)}
+                    </option>
+                  ))}
+              </Select>
+              <Input
+                type="number"
+                placeholder="Qty"
+                value={recipeQty || ""}
+                onChange={(e) => setRecipeQty(Number(e.target.value))}
+                className="w-20"
+              />
+              <Button
+                onClick={addRecipeItem}
+                disabled={!selectedIngredient}
+              >
+                Add
+              </Button>
+            </div>
+
+            <div className="divide-y dark:divide-slate-700">
+              {recipeItems.length === 0 && (
+                <p className="text-slate-400 text-sm py-4 text-center">No ingredients in this recipe yet.</p>
+              )}
+              {recipeItems.map((r) => (
+                <div key={r.ingredient.id} className="flex items-center justify-between py-3">
+                  <div>
+                    <p className="font-medium text-sm">{r.ingredient.name}</p>
+                    <p className="text-xs text-slate-500">{r.quantity} {r.ingredient.unit} × MVR {r.ingredient.costPrice.toFixed(2)}</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-sm font-medium">MVR {(r.quantity * r.ingredient.costPrice).toFixed(2)}</span>
+                    <Button variant="ghost" size="sm" className="text-red-500 hover:text-red-700" onClick={() => removeRecipeItem(r.ingredient.id)}>✕</Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-between mt-4 pt-4 border-t dark:border-slate-700 font-bold">
+              <span>Total Recipe Cost</span>
+              <span>MVR {recipeCost.toFixed(2)}</span>
+            </div>
+          </>
+        )}
+      </Modal>
+    </div>
+  );
+}

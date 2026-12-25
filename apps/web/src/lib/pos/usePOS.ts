@@ -1,0 +1,783 @@
+"use client";
+
+import { useEffect, useState, useCallback } from "react";
+import {api} from "@/lib/api";
+import {useToast} from "@/components/Toast";
+import {localDB} from "@/lib/db";
+import {socketClient} from "@/lib/socket";
+
+interface HeldSaleItem {
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
+}
+
+export interface HeldSale {
+  id: string;
+  subtotal: number;
+  discount: number;
+  tax: number;
+  total: number;
+  paymentMethod: string;
+  customerId?: string;
+  note?: string;
+  createdAt: string;
+  items: HeldSaleItem[];
+  customer?: { id: string; name: string } | null;
+}
+
+export interface Modifier {
+  id: string;
+  name: string;
+  price: number;
+}
+
+export interface ModifierGroup {
+  id: string;
+  name: string;
+  required: boolean;
+  maxSelect: number;
+  productId: string;
+  modifiers: Modifier[];
+}
+
+export interface Variant {
+  id: string;
+  name: string;
+  sku?: string;
+  barcode?: string;
+  priceAdjustment: number;
+  stock: number;
+  trackStock: boolean;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  sellingPrice: number;
+  image?: string;
+  fallbackColor?: string;
+  tags?: string;
+  category?: { name: string };
+  type: string;
+  sku?: string;
+  barcode?: string;
+  isActive?: boolean;
+  isFavorite?: boolean;
+  isPopular?: boolean;
+  isTaxable?: boolean;
+  tax?: number;
+  taxGroup?: { rate: number };
+  modifierGroups?: ModifierGroup[];
+  variants?: Variant[];
+  units?: ProductUnit[];
+  stock?: number;
+  trackStock?: boolean;
+}
+
+export interface ProductUnit {
+  id: string;
+  name: string;
+  scale: number;
+  isBase: boolean;
+  isDefault: boolean;
+}
+
+export interface CartItem {
+  productId: string;
+  name: string;
+  basePrice: number;
+  qty: number;
+  modifiers: { id: string; name: string; price: number }[];
+  totalPrice: number;
+  tax: number; // per-unit tax amount
+  note?: string;
+  course?: string;
+  seatNumber?: string;
+}
+
+export interface Customer {
+  id: string;
+  name: string;
+  phone?: string;
+  loyaltyPoints: number;
+  outstandingBalance: number;
+  creditLimit: number;
+  tier?: { redeemRate: number } | null;
+}
+
+export interface Waiter {
+  id: string;
+  name: string;
+}
+
+export function usePOS() {
+  const {toast} = useToast();
+  const [products, setProducts] = useState<Product[]>([]);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saleLoading, setSaleLoading] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const [discount, setDiscount] = useState(0);
+  const [discountType, setDiscountType] = useState<"percent" | "fixed">("fixed");
+  const [showDiscount, setShowDiscount] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState("cash");
+
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
+  const [pointsToRedeem, setPointsToRedeem] = useState(0);
+  const [redeemValue, setRedeemValue] = useState(0);
+  const [waiters, setWaiters] = useState<Waiter[]>([]);
+
+  const [showCheckout, setShowCheckout] = useState(false);
+  const [showSplit, setShowSplit] = useState(false);
+  const [completedSale, setCompletedSale] = useState<{
+    id?: string;
+    items: { name: string; qty: number; totalPrice: number }[];
+    subtotal: number;
+    discount: number;
+    tax: number;
+    total: number;
+    paymentMethod: string;
+    customerName?: string;
+    tableName?: string;
+  } | null>(null);
+
+  const [heldSales, setHeldSales] = useState<HeldSale[]>([]);
+  const [showHeldSales, setShowHeldSales] = useState(false);
+  const [heldSaleId, setHeldSaleId] = useState<string | null>(null);
+  const [variantModal, setVariantModal] = useState<{ product: Product } | null>(null);
+  const [tableId, setTableId] = useState<string | null>(null);
+
+  const fetchHeldSales = useCallback(() => {
+    api.get<HeldSale[]>("/sales?status=held").then(setHeldSales).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    Promise.all([
+      api.get<Product[]>("/products").catch(() => localDB.getProducts()),
+      api.get<ModifierGroup[]>("/modifiers/groups").catch(() => localDB.getModifierGroups()),
+      api.get<Customer[]>("/customers").catch(() => localDB.getCustomers()),
+      api.get<Waiter[]>("/waiters").catch(() => []),
+    ])
+      .then(([productsData, modifierGroups, customersData, waitersData]) => {
+        if (cancelled) return;
+        if (Array.isArray(productsData) && productsData.length > 0) {
+          const groups = Array.isArray(modifierGroups) ? modifierGroups : [];
+          setProducts(
+            productsData.map((p) => ({
+              ...p,
+              modifierGroups: groups.filter((g: any) => g.productId === p.id),
+            }))
+          );
+        }
+        if (Array.isArray(customersData) && customersData.length > 0) {
+          setCustomers(customersData as Customer[]);
+        }
+        if (Array.isArray(waitersData) && waitersData.length > 0) {
+          setWaiters(waitersData as Waiter[]);
+        }
+        setLoading(false);
+      })
+      .catch((err) => {
+        console.warn("POS product fetch failed:", err?.message || err);
+        if (!cancelled) { setLoading(false); setFetchError("Failed to load products. Please check your connection."); }
+      });
+    fetchHeldSales();
+
+    return () => { cancelled = true; };
+  }, [fetchHeldSales]);
+
+  const [modifierModal, setModifierModal] = useState<{
+    product: Product;
+    tempModifiers: { groupId: string; selections: Modifier[] }[];
+  } | null>(null);
+
+  const openModifierModal = useCallback((product: Product) => {
+    const tempModifiers = (product.modifierGroups || []).map((g) => ({
+      groupId: g.id,
+      selections: g.required && g.modifiers.length > 0 ? [g.modifiers[0]] : [],
+    }));
+    setModifierModal({ product, tempModifiers });
+  }, []);
+
+  const toggleModifier = useCallback(
+    (groupId: string, modifier: Modifier) => {
+      if (!modifierModal) return;
+      const updated = modifierModal.tempModifiers.map((group) => {
+        if (group.groupId !== groupId) return group;
+        const groupDef = modifierModal.product.modifierGroups?.find(
+          (g) => g.id === groupId
+        );
+        const isSelected = group.selections.find((s) => s.id === modifier.id);
+        if (isSelected) {
+          if (groupDef?.required && group.selections.length <= 1) return group;
+          return {
+            ...group,
+            selections: group.selections.filter((s) => s.id !== modifier.id),
+          };
+        }
+        if (
+          groupDef &&
+          groupDef.maxSelect > 0 &&
+          group.selections.length >= groupDef.maxSelect
+        ) {
+          return { ...group, selections: [...group.selections.slice(1), modifier] };
+        }
+        return { ...group, selections: [...group.selections, modifier] };
+      });
+      setModifierModal({ ...modifierModal, tempModifiers: updated });
+    },
+    [modifierModal]
+  );
+
+  const addToCartWithModifiers = useCallback(() => {
+    if (!modifierModal) return;
+    const { product, tempModifiers } = modifierModal;
+    const selectedMods = tempModifiers.flatMap((g) => g.selections);
+    const modPrice = selectedMods.reduce((sum, m) => sum + m.price, 0);
+    const totalPrice = product.sellingPrice + modPrice;
+
+    const unitTax = calcUnitTax(product);
+    setCart((prev) => {
+      const existing = prev.find(
+        (c) =>
+          c.productId === product.id &&
+          JSON.stringify(c.modifiers) === JSON.stringify(selectedMods)
+      );
+      if (existing) {
+        return prev.map((c) =>
+          c === existing
+            ? { ...c, qty: c.qty + 1, totalPrice: c.totalPrice + totalPrice }
+            : c
+        );
+      }
+      return [
+        ...prev,
+        {
+          productId: product.id,
+          name: product.name,
+          basePrice: product.sellingPrice,
+          qty: 1,
+          modifiers: selectedMods,
+          totalPrice,
+          tax: unitTax,
+        },
+      ];
+    });
+    setModifierModal(null);
+  }, [modifierModal]);
+
+  const quickAdd = useCallback(
+    (product: Product) => {
+      if (product.variants && product.variants.length > 0) {
+        setVariantModal({product});
+        return;
+      }
+      if (product.modifierGroups && product.modifierGroups.length > 0) {
+        openModifierModal(product);
+        return;
+      }
+      const unitTax = calcUnitTax(product);
+      setCart((prev) => {
+        const existing = prev.find((c) => c.productId === product.id);
+        if (existing) {
+          return prev.map((c) =>
+            c.productId === product.id
+              ? {
+                  ...c,
+                  qty: c.qty + 1,
+                  totalPrice: c.totalPrice + product.sellingPrice,
+                }
+              : c
+          );
+        }
+        return [
+          ...prev,
+          {
+            productId: product.id,
+            name: product.name,
+            basePrice: product.sellingPrice,
+            qty: 1,
+            modifiers: [],
+            totalPrice: product.sellingPrice,
+            tax: unitTax,
+          },
+        ];
+      });
+    },
+    [openModifierModal]
+  );
+
+  const quickAddWithModifier = useCallback((product: Product, modifier: Modifier) => {
+    const selectedMods = [{ id: modifier.id, name: modifier.name, price: modifier.price }];
+    const totalPrice = product.sellingPrice + modifier.price;
+    const unitTax = calcUnitTax(product);
+    setCart((prev) => {
+      const existing = prev.find(
+        (c) =>
+          c.productId === product.id &&
+          JSON.stringify(c.modifiers) === JSON.stringify(selectedMods)
+      );
+      if (existing) {
+        return prev.map((c) =>
+          c === existing
+            ? { ...c, qty: c.qty + 1, totalPrice: c.totalPrice + totalPrice }
+            : c
+        );
+      }
+      return [
+        ...prev,
+        {
+          productId: product.id,
+          name: product.name,
+          basePrice: product.sellingPrice,
+          qty: 1,
+          modifiers: selectedMods,
+          totalPrice,
+          tax: unitTax,
+        },
+      ];
+    });
+  }, []);
+
+  const calcUnitTax = (product: Product): number => {
+    if (product.isTaxable === false) return 0;
+    const rate = product.tax ?? product.taxGroup?.rate ?? 0;
+    return (rate / 100) * product.sellingPrice;
+  };
+
+  const updateQty = useCallback((index: number, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((c, i) =>
+          i === index
+            ? {
+                ...c,
+                qty: Math.max(0, c.qty + delta),
+                totalPrice:
+                  (c.basePrice + c.modifiers.reduce((s, m) => s + m.price, 0)) *
+                  Math.max(0, c.qty + delta),
+              }
+            : c
+        )
+        .filter((c) => c.qty > 0)
+    );
+  }, []);
+
+  const setItemNote = useCallback((index: number, note: string) => {
+    setCart((prev) =>
+      prev.map((c, i) => (i === index ? { ...c, note: note || undefined } : c))
+    );
+  }, []);
+
+  const setItemCourse = useCallback((index: number, course: string) => {
+    setCart((prev) =>
+      prev.map((c, i) => (i === index ? { ...c, course: course || undefined } : c))
+    );
+  }, []);
+
+  const setItemSeat = useCallback((index: number, seat: string) => {
+    setCart((prev) =>
+      prev.map((c, i) => (i === index ? { ...c, seatNumber: seat || undefined } : c))
+    );
+  }, []);
+
+  const addToCartWithVariant = useCallback((product: Product, variant: Variant) => {
+    const price = product.sellingPrice + variant.priceAdjustment;
+    const unitTax = calcUnitTax(product);
+    setCart((prev) => {
+      const key = `${product.id}-${variant.id}`;
+      const existing = prev.find((c) => c.productId === key);
+      if (existing) {
+        return prev.map((c) =>
+          c.productId === key
+            ? { ...c, qty: c.qty + 1, totalPrice: c.totalPrice + price }
+            : c
+        );
+      }
+      return [
+        ...prev,
+        {
+          productId: key,
+          name: `${product.name} (${variant.name})`,
+          basePrice: price,
+          qty: 1,
+          modifiers: [],
+          totalPrice: price,
+          tax: unitTax,
+        },
+      ];
+    });
+    setVariantModal(null);
+  }, []);
+
+  const subtotal = cart.reduce((sum, c) => sum + c.totalPrice, 0);
+  const totalTax = cart.reduce((sum, c) => sum + c.tax * c.qty, 0);
+  const computedDiscount = discountType === "percent" ? subtotal * (discount / 100) : discount;
+  const grandTotal = Math.max(0, subtotal + totalTax - computedDiscount - redeemValue);
+
+  // Broadcast cart to customer display via WebSocket
+  useEffect(() => {
+    socketClient.emit("cart:update", {
+      items: cart.map((c) => ({ name: c.name, price: c.basePrice, quantity: c.qty })),
+      subtotal, discount, totalTax, total: grandTotal,
+      customerName: selectedCustomer?.name || null,
+      status: cart.length === 0 ? "empty" : "active",
+    });
+  }, [cart, subtotal, discount, totalTax, grandTotal, selectedCustomer]);
+
+  const postSaleOrQueue = async (body: Record<string, any>): Promise<{ ok: boolean; id?: string; localId?: number; error?: string }> => {
+    const isOffline = typeof navigator !== "undefined" && navigator.onLine === false;
+    if (isOffline) {
+      console.warn("Offline, queuing sale");
+      return queueSaleOffline(body);
+    }
+    try {
+      const sale = await api.post<any>("/sales", body);
+      return { ok: true, id: sale.id };
+    } catch (err: any) {
+      const msg = err?.message || "";
+      const isNetworkError =
+        err instanceof TypeError ||
+        msg.includes("Failed to fetch") ||
+        msg.includes("NetworkError") ||
+        msg.includes("Service Unavailable") ||
+        msg.includes("HTTP 503");
+      if (isNetworkError) {
+        console.warn("Offline, queuing sale:", err);
+        return queueSaleOffline(body);
+      }
+      return { ok: false, error: msg };
+    }
+  };
+
+  const queueSaleOffline = async (body: Record<string, any>): Promise<{ ok: boolean; id?: string; localId?: number; error?: string }> => {
+    try {
+      const localId = await localDB.enqueueSale(body);
+      for (const item of body.items || []) {
+        if (item.productId && item.quantity) {
+          await localDB.reserveStock(item.productId, item.quantity).catch(() => {});
+        }
+      }
+      toast("Sale saved offline — will sync", "success");
+      return { ok: true, localId };
+    } catch (queueErr) {
+      console.error("Failed to queue sale offline:", queueErr);
+      return { ok: false, error: "Failed to save sale offline" };
+    }
+  };
+
+  const handleCheckout = useCallback(async (pm: string, amountTendered?: number, tip?: number, waiterId?: string): Promise<boolean> => {
+    if (cart.length === 0 || saleLoading) return false;
+    setSaleLoading(true);
+    const saleSnapshot: any = {
+      items: cart.map((c) => ({
+        name: c.name,
+        qty: c.qty,
+        totalPrice: c.totalPrice,
+      })),
+      subtotal,
+      discount,
+      tax: totalTax,
+      total: grandTotal,
+      paymentMethod: pm,
+      customerName: selectedCustomer?.name,
+    };
+    const body: Record<string, any> = {
+      items: cart.map((c) => ({
+        productId: c.productId,
+        productName: c.name,
+        quantity: c.qty,
+        unitPrice: c.basePrice,
+        totalPrice: c.totalPrice,
+        modifiers: c.modifiers.map((m) => m.name).join(", "),
+        note: c.note,
+        course: c.course,
+        seatNumber: c.seatNumber,
+      })),
+      subtotal,
+      discount,
+      tax: totalTax,
+      total: grandTotal,
+      paymentMethod: pm,
+      status: "completed",
+      customerId: selectedCustomer?.id,
+      tableId: tableId || undefined,
+      tip: tip || 0,
+      waiterId: waiterId || undefined,
+      outletId: typeof window !== "undefined" ? localStorage.getItem("currentOutletId") || undefined : undefined,
+    };
+    if (pm === "cash" && amountTendered !== undefined) {
+      body.amountTendered = amountTendered;
+      body.changeDue = Math.max(0, amountTendered - grandTotal);
+    }
+
+    let ok = false;
+    if (heldSaleId) {
+      try {
+        const completed = await api.put<any>(`/sales/${heldSaleId}/complete`, body);
+        setHeldSaleId(null);
+        fetchHeldSales();
+        ok = true;
+        saleSnapshot.id = completed?.id || heldSaleId;
+      } catch (err: any) {
+        toast(err?.message || "Sale failed", "error");
+      }
+    } else {
+      const result = await postSaleOrQueue(body);
+      ok = result.ok;
+      if (result.id) saleSnapshot.id = result.id;
+      if (!ok && result.error) {
+        toast(result.error, "error");
+      }
+    }
+
+    if (ok) {
+      if (pointsToRedeem > 0 && selectedCustomer) {
+        try {
+          await api.post("/loyalty/redeem", {
+            customerId: selectedCustomer.id,
+            points: pointsToRedeem,
+          });
+        } catch (pointsErr) {
+          console.warn("Points redemption failed (sale went through):", pointsErr);
+        }
+      }
+      setCompletedSale(saleSnapshot);
+      toast("Sale completed!", "success");
+    }
+    setSaleLoading(false);
+    return ok;
+  }, [cart, saleLoading, subtotal, discount, totalTax, grandTotal, selectedCustomer, pointsToRedeem, heldSaleId]);
+
+  const dismissCompletedSale = useCallback(() => {
+    setCompletedSale(null);
+    resetSale();
+  }, []);
+
+  const handleSplitComplete = useCallback(
+    async (splits: { method: string; amount: number }[]) => {
+      setShowSplit(false);
+      setSaleLoading(true);
+      try {
+        // Pre-compute exact quantities per item per split to avoid over-decrement
+        const splitCount = splits.length;
+        const itemQuantities = cart.map((c) => {
+          const qty = c.qty;
+          const dist = splits.map((s) =>
+            Math.floor(qty * (s.amount / grandTotal))
+          );
+          const distributed = dist.reduce((a, b) => a + b, 0);
+          const remainder = qty - distributed;
+          const fractions = splits.map(
+            (s) => (qty * (s.amount / grandTotal)) % 1
+          );
+          for (let r = 0; r < remainder; r++) {
+            const maxIdx = fractions.indexOf(Math.max(...fractions));
+            dist[maxIdx]++;
+            fractions[maxIdx] = 0;
+          }
+          return dist;
+        });
+
+        for (let s = 0; s < splits.length; s++) {
+          const split = splits[s];
+          const ratio = split.amount / grandTotal;
+          const body: Record<string, any> = {
+            items: cart.map((c, i) => ({
+              productId: c.productId,
+              productName: c.name,
+              quantity: itemQuantities[i][s],
+              unitPrice: c.basePrice,
+              totalPrice: c.totalPrice * ratio,
+              modifiers: c.modifiers.map((m) => m.name).join(", "),
+              note: c.note,
+            })),
+            subtotal: subtotal * ratio,
+            discount: discount * ratio,
+            tax: totalTax * ratio,
+            total: split.amount,
+            paymentMethod: split.method,
+            status: "completed",
+            note: `Split payment (${splits.length} ways)`,
+            outletId: typeof window !== "undefined" ? localStorage.getItem("currentOutletId") || undefined : undefined,
+          };
+          if (split.method === "credit" && selectedCustomer?.id) {
+            body.customerId = selectedCustomer.id;
+          }
+          const ok = await postSaleOrQueue(body);
+          if (!ok) throw new Error("Split sale failed");
+        }
+        resetSale();
+        toast("Split bill completed!", "success");
+      } catch (err) {
+        console.error("Split bill failed:", err);
+        toast("Split bill failed", "error");
+      } finally {
+        setSaleLoading(false);
+      }
+    },
+    [cart, grandTotal, subtotal, discount, totalTax, selectedCustomer]
+  );
+
+  const holdSale = useCallback(async () => {
+    if (cart.length === 0) return;
+    try {
+      const body: Record<string, any> = {
+        items: cart.map((c) => ({
+          productId: c.productId,
+          productName: c.name,
+          quantity: c.qty,
+          unitPrice: c.basePrice,
+          totalPrice: c.totalPrice,
+          modifiers: c.modifiers.map((m) => m.name).join(", "),
+          note: c.note,
+        })),
+        subtotal,
+        discount,
+        tax: totalTax,
+        total: grandTotal,
+        paymentMethod: "cash",
+        status: "held",
+        customerId: selectedCustomer?.id,
+        outletId: typeof window !== "undefined" ? localStorage.getItem("currentOutletId") || undefined : undefined,
+      };
+      await api.post("/sales", body);
+      toast("Sale held!", "success");
+      resetSale();
+      fetchHeldSales();
+    } catch {
+      toast("Failed to hold sale", "error");
+    }
+  }, [cart, subtotal, discount, totalTax, grandTotal, selectedCustomer]);
+
+  const loadHeldSale = useCallback((sale: HeldSale) => {
+    setCart(
+      sale.items.map((item) => ({
+        productId: item.productId || "",
+        name: item.productName,
+        basePrice: item.unitPrice || (item.quantity > 0 ? item.totalPrice / item.quantity : 0),
+        qty: item.quantity,
+        modifiers: [],
+        totalPrice: item.totalPrice,
+        tax: 0, // per-item tax recalculated on next product lookup
+      }))
+    );
+    setDiscount(sale.discount);
+    setDiscountType("fixed");
+    if (sale.customerId && sale.customer) {
+      setSelectedCustomer({ id: sale.customerId, name: sale.customer.name, phone: "", loyaltyPoints: 0, outstandingBalance: 0, creditLimit: 0, tier: null });
+    }
+    setHeldSaleId(sale.id);
+    setShowHeldSales(false);
+  }, []);
+
+  const discardHeldSale = useCallback(async (id: string) => {
+    try {
+      await api.delete(`/sales/${id}`);
+      toast("Held sale discarded", "success");
+      fetchHeldSales();
+    } catch {
+      toast("Failed to discard", "error");
+    }
+  }, []);
+
+  const resetSale = () => {
+    setCart([]);
+    setDiscount(0);
+    setDiscountType("fixed");
+    setPaymentMethod("cash");
+    setSelectedCustomer(null);
+    setPointsToRedeem(0);
+    setRedeemValue(0);
+    setCustomerSearch("");
+    setShowCheckout(false);
+    setShowSplit(false);
+    setHeldSaleId(null);
+  };
+
+  const quickAddCustomer = useCallback(async (name: string, phone?: string) => {
+    try {
+      const created = await api.post<any>("/customers", { name, phone, creditLimit: 0 });
+      setCustomers((prev) => [created, ...prev]);
+      setSelectedCustomer(created);
+      setCustomerSearch(name);
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  return {
+    products,
+    cart,
+    loading,
+    saleLoading,
+    fetchError,
+    discount,
+    setDiscount,
+    discountType,
+    setDiscountType,
+    showDiscount,
+    setShowDiscount,
+    totalTax,
+    paymentMethod,
+    setPaymentMethod,
+    customers,
+    selectedCustomer,
+    setSelectedCustomer,
+    customerSearch,
+    setCustomerSearch,
+    customerDropdownOpen,
+    setCustomerDropdownOpen,
+    pointsToRedeem,
+    setPointsToRedeem,
+    redeemValue,
+    setRedeemValue,
+    modifierModal,
+    variantModal,
+    setVariantModal,
+    openModifierModal,
+    toggleModifier,
+    addToCartWithModifiers,
+    setModifierModal,
+    addToCartWithVariant,
+    quickAdd,
+    quickAddWithModifier,
+    updateQty,
+    setItemNote,
+    setItemCourse,
+    setItemSeat,
+    subtotal,
+    grandTotal,
+    handleCheckout,
+    showCheckout,
+    setShowCheckout,
+    showSplit,
+    setShowSplit,
+    handleSplitComplete,
+    resetSale,
+    completedSale,
+    dismissCompletedSale,
+    heldSales,
+    showHeldSales,
+    setShowHeldSales,
+    heldSaleId,
+    holdSale,
+    loadHeldSale,
+    discardHeldSale,
+    fetchHeldSales,
+    quickAddCustomer,
+    tableId,
+    setTableId,
+    waiters,
+  };
+}

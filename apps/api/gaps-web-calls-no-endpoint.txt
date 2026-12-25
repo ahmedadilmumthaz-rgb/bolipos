@@ -1,0 +1,3 @@
+GET /public/delivery-orders
+GET /replenishment/plan${q}
+GET /templates/product-import-template.csv

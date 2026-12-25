@@ -1,0 +1,11 @@
+name,sku,barcode,description,sellingPrice,costPrice,category,stock,trackStock,isTaxable
+Coca-Cola 500ml,COLA500,8901072100028,Carbonated soft drink 500ml,15.00,10.00,Beverages,100,yes,yes
+Pepsi 500ml,PEPSI500,8901072100011,,15.00,10.00,Beverages,100,yes,yes
+Bread White 400g,BREAD400,8901072100240,Fresh white bread loaf,8.00,5.00,Bakery,50,yes,no
+Milk Fresh 1L,MILK1L,8901072100264,Fresh full cream milk 1L,18.00,13.00,Dairy,40,yes,no
+Eggs 12pk,EGGS12,8901072100318,Farm fresh eggs 12 pack,22.00,16.00,Dairy,30,yes,no
+Rice White 5kg,RICE5KG,8901072100332,High quality white rice 5kg,65.00,50.00,Grains,20,yes,yes
+Sugar White 1kg,SUGAR1KG,8901072100387,Refined white sugar 1kg,12.00,8.00,Groceries,60,yes,yes
+Cooking Oil 1L,OIL1L,8901072100400,Vegetable cooking oil 1L,25.00,18.00,Groceries,45,yes,yes
+Ketchup 500g,KETCH500,8901072100424,Tomato ketchup 500g,28.00,20.00,Condiments,35,yes,yes
+Toothpaste 100g,PASTE100,8901072100608,Mint toothpaste 100g,18.00,12.00,Personal Care,80,yes,yes

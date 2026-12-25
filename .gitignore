@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Builds
+.next/
+dist/
+.turbo/
+*.tsbuildinfo
+apps/api/backups/apps/api/backups/backup-2026-08-19T15-16-55-442Z.sql
+
+# Env & secrets
+.env
+.env.local
+.env.*.local
+
+# User data / uploads
+apps/api/public/uploads/
+
+# Prisma
+apps/api/prisma/dev.db
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Logs
+*.log
+npm-debug.log*

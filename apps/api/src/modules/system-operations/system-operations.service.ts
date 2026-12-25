@@ -1,0 +1,98 @@
+import { Injectable, OnModuleInit } from "@nestjs/common";
+import { PrismaService } from "../../common/prisma.service";
+import { MailService } from "../../common/mail.service";
+
+@Injectable()
+export class SystemOperationsService implements OnModuleInit {
+  constructor(private prisma: PrismaService, private mailService: MailService) {}
+
+  onModuleInit() {
+    setTimeout(() => this.runMaintenance().catch((e) => console.error("startup maintenance failed:", e.message)), 30000);
+    setInterval(() => this.runMaintenance().catch((e) => console.error("maintenance failed:", e.message)), 3600000);
+  }
+
+  async health() {
+    let db = "connected";
+    try {
+      await this.prisma.$queryRaw`SELECT 1`;
+    } catch {
+      db = "error";
+    }
+    const mem = process.memoryUsage();
+    return {
+      status: db === "connected" ? "ok" : "degraded",
+      db,
+      uptime: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+      memory: { rssMB: Math.round(mem.rss / 1048576), heapUsedMB: Math.round(mem.heapUsed / 1048576) },
+    };
+  }
+
+  async runMaintenance() {
+    const now = new Date();
+
+    const expiredTrials = await this.prisma.tenant.updateMany({
+      where: { status: "trial", expiryDate: { lt: now } },
+      data: { status: "expired" },
+    });
+
+    const expiredSubs = await this.prisma.subscription.updateMany({
+      where: { status: "active", expiryDate: { lt: now } },
+      data: { status: "expired" },
+    });
+
+    const expiredSubTenants = await this.prisma.subscription.findMany({
+      where: { status: "expired", expiryDate: { lt: now } },
+      select: { tenantId: true },
+    });
+    if (expiredSubTenants.length > 0) {
+      await this.prisma.tenant.updateMany({
+        where: { id: { in: expiredSubTenants.map((s) => s.tenantId) }, status: "active" },
+        data: { status: "expired" },
+      });
+    }
+
+    // Trial-expiring reminders (within 7 days)
+    const in7 = new Date(now.getTime() + 7 * 86400000);
+    const expiring = await this.prisma.tenant.findMany({
+      where: { status: "trial", expiryDate: { gte: now, lte: in7 } },
+      select: {
+        id: true,
+        expiryDate: true,
+        users: { where: { role: { in: ["owner", "administrator"] } }, select: { email: true, name: true } },
+      },
+    });
+    let reminders = 0;
+    for (const t of expiring) {
+      const owner = t.users[0];
+      if (!owner) continue;
+      await this.mailService.sendPlatformTemplate("trial-expiring", owner.email, {
+        name: owner.name,
+        daysLeft: Math.max(1, Math.ceil((t.expiryDate!.getTime() - now.getTime()) / 86400000)),
+        billingUrl: `${process.env.FRONTEND_URL || "http://localhost:4177"}/billing`,
+      }).catch(() => {});
+      reminders++;
+    }
+
+    return { expiredTrials: expiredTrials.count, expiredSubs: expiredSubs.count, reminders, timestamp: now.toISOString() };
+  }
+
+  async overview() {
+    const [health, tenants, subscriptions, activeSubs, lastBackup] = await Promise.all([
+      this.health(),
+      this.prisma.tenant.groupBy({ by: ["status"], _count: true }),
+      this.prisma.subscription.groupBy({ by: ["status"], _count: true }),
+      this.prisma.subscription.findMany({ where: { status: "active" }, select: { amount: true } }),
+      this.prisma.backupJob.findFirst({ orderBy: { createdAt: "desc" } }),
+    ]);
+    const mrr = activeSubs.reduce((s, x) => s + x.amount, 0);
+    const tenantCounts = Object.fromEntries(tenants.map((t) => [t.status, t._count]));
+    const subCounts = Object.fromEntries(subscriptions.map((s) => [s.status, s._count]));
+    return {
+      health,
+      tenants: { total: tenants.reduce((s, t) => s + t._count, 0), ...tenantCounts },
+      subscriptions: { ...subCounts, mrr },
+      lastBackup: lastBackup ? { id: lastBackup.id, status: lastBackup.status, validationStatus: lastBackup.validationStatus, createdAt: lastBackup.createdAt } : null,
+    };
+  }
+}

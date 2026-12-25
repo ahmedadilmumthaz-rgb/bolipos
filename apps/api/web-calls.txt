@@ -1,0 +1,357 @@
+DELETE ${ep}/${item.id}  <- app/(dashboard)/settings/page.tsx
+DELETE /accounts/${id}  <- app/(dashboard)/accounting/page.tsx
+DELETE /asset-categories/${c.id}  <- app/(dashboard)/fixed-assets/categories/page.tsx
+DELETE /categories/${id}  <- app/(dashboard)/categories/page.tsx
+DELETE /customers/${id}  <- app/(dashboard)/customers/page.tsx
+DELETE /expenses/${e.id}  <- app/(dashboard)/expenses/page.tsx
+DELETE /fixed-assets/${a.id}  <- app/(dashboard)/fixed-assets/page.tsx
+DELETE /fixed-assets/${asset.id}/documents/${d.id}  <- app/(dashboard)/fixed-assets/[id]/page.tsx
+DELETE /global-products/${p.id}  <- app/(dashboard)/global-catalog/page.tsx
+DELETE /ingredients/${id}  <- app/(dashboard)/ingredients/page.tsx
+DELETE /inventory/batches/${id}  <- app/(dashboard)/inventory/page.tsx
+DELETE /kitchen/stations/${id}  <- app/(dashboard)/kitchen/page.tsx
+DELETE /loyalty/tiers/${id}  <- app/(dashboard)/loyalty/page.tsx
+DELETE /outlets/${id}  <- app/(dashboard)/outlets/page.tsx
+DELETE /platform/master-products/${p.id}  <- app/admin/master-catalog/page.tsx
+DELETE /platform/plans/${p.id}  <- app/admin/plans/page.tsx
+DELETE /products/${id}  <- app/(dashboard)/products/page.tsx
+DELETE /products/${recipeProduct.id}/recipe/${ingredientId}  <- app/(dashboard)/products/page.tsx
+DELETE /reservations/${id}  <- app/(dashboard)/reservations/page.tsx
+DELETE /sales/${id}  <- lib/pos/usePOS.ts
+DELETE /settings/email-templates/${key}  <- app/(dashboard)/settings/email-templates/page.tsx
+DELETE /suppliers/${id}  <- app/(dashboard)/suppliers/page.tsx
+DELETE /tables/${id}  <- app/(dashboard)/tables/page.tsx
+DELETE /tables/floors/${currentFloorId}  <- components/tables/FloorDesigner.tsx
+DELETE /tables/objects/${selectedObject.id}  <- components/tables/FloorDesigner.tsx
+DELETE /users/${id}  <- app/(dashboard)/users/page.tsx
+DELETE /variants/${id}  <- app/(dashboard)/products/page.tsx
+DELETE /waitlist/${id}  <- components/tables/WaitlistPanel.tsx
+GET /accounts  <- app/(dashboard)/accounting/page.tsx
+GET /accounts-receivable  <- app/(dashboard)/accounts-receivable/page.tsx
+GET /ai-insights  <- app/(dashboard)/analytics/_components/AiInsightsTab.tsx
+GET /ai-insights/employees  <- app/(dashboard)/analytics/_components/EmployeesTab.tsx
+GET /ai-insights/inventory  <- app/(dashboard)/inventory/page.tsx
+GET /ai-insights/kitchen  <- app/(dashboard)/analytics/_components/KitchenTab.tsx
+GET /ai-insights/loyalty  <- app/(dashboard)/analytics/_components/LoyaltyTab.tsx
+GET /ai-insights/purchasing  <- app/(dashboard)/analytics/_components/PurchasingTab.tsx
+GET /ai-insights/quote/${params.id}  <- app/(dashboard)/rfqs/[id]/page.tsx
+GET /analytics/customers  <- app/(dashboard)/analytics/_components/CustomersTab.tsx
+GET /analytics/dashboard  <- app/(dashboard)/analytics/_components/DashboardTab.tsx
+GET /analytics/employees  <- app/(dashboard)/analytics/_components/EmployeesTab.tsx
+GET /analytics/employees/${w.id}${outletQuery}  <- app/(dashboard)/analytics/_components/EmployeesTab.tsx
+GET /analytics/executive  <- app/(dashboard)/analytics/_components/ExecutiveTab.tsx
+GET /analytics/inventory${outletQuery}  <- app/(dashboard)/analytics/_components/InventoryTab.tsx
+GET /analytics/kitchen  <- app/(dashboard)/analytics/_components/KitchenTab.tsx
+GET /analytics/restaurant  <- app/(dashboard)/analytics/_components/RestaurantTab.tsx
+GET /analytics/sales  <- app/(dashboard)/analytics/_components/SalesTab.tsx
+GET /analytics/timeline  <- app/(dashboard)/analytics/_components/RestaurantTab.tsx
+GET /asset-categories  <- app/(dashboard)/fixed-assets/categories/page.tsx, app/(dashboard)/fixed-assets/page.tsx
+GET /audit-logs  <- app/(dashboard)/audit-logs/page.tsx
+GET /auth/me  <- store/auth.ts
+GET /auth/my-tenants  <- store/auth.ts
+GET /billing  <- app/(dashboard)/billing/page.tsx, app/(dashboard)/layout.tsx
+GET /billing/features  <- app/(dashboard)/billing/page.tsx
+GET /billing/plans  <- app/(dashboard)/billing/page.tsx
+GET /brands  <- app/(dashboard)/products/page.tsx, app/(dashboard)/settings/page.tsx
+GET /categories  <- app/(dashboard)/categories/page.tsx, app/(dashboard)/products/page.tsx, lib/sync.ts
+GET /credit-notes  <- app/(dashboard)/credit-notes/page.tsx
+GET /credit-notes/${note.id}  <- app/(dashboard)/credit-notes/page.tsx
+GET /customer-display/settings  <- app/(dashboard)/settings/page.tsx
+GET /customer-groups  <- app/(dashboard)/customers/page.tsx, app/(dashboard)/settings/page.tsx
+GET /customers  <- app/(dashboard)/customers/page.tsx, app/(dashboard)/invoices/page.tsx, app/(dashboard)/quotes/page.tsx
+GET /customers/${customer.id}  <- app/(dashboard)/customers/[id]/page.tsx
+GET /customers/${customer.id}/credit-transactions  <- app/(dashboard)/customers/[id]/page.tsx
+GET /customers/${customerId}/credit-transactions  <- app/(dashboard)/invoices/page.tsx
+GET /customers/${id}  <- app/(dashboard)/customers/[id]/page.tsx
+GET /customers/${id}/credit-transactions${qs   <- app/(dashboard)/customers/[id]/page.tsx
+GET /customers/${id}/credit-transactions  <- app/(dashboard)/customers/[id]/page.tsx
+GET /customers/${id}/sales${qs   <- app/(dashboard)/customers/[id]/page.tsx
+GET /customers/stats  <- app/(dashboard)/crm/page.tsx
+GET /dashboard/executive  <- app/(dashboard)/dashboard/executive/page.tsx
+GET /delivery/dashboard  <- app/(dashboard)/delivery/page.tsx
+GET /delivery/drivers  <- app/(dashboard)/delivery/page.tsx
+GET /employees/kpi  <- app/(dashboard)/reports/page.tsx
+GET /expenses  <- app/(dashboard)/expenses/page.tsx
+GET /expenses/summary  <- app/(dashboard)/expenses/page.tsx, app/(dashboard)/page.tsx, app/(dashboard)/reports/page.tsx
+GET /fixed-assets${params}  <- app/(dashboard)/fixed-assets/report/page.tsx
+GET /fixed-assets  <- app/(dashboard)/fixed-assets/page.tsx
+GET /fixed-assets/${id}  <- app/(dashboard)/fixed-assets/[id]/page.tsx
+GET /fixed-assets/dashboard  <- app/(dashboard)/fixed-assets/page.tsx
+GET /fixed-assets/export/csv${statusFilter   <- app/(dashboard)/fixed-assets/page.tsx, app/(dashboard)/fixed-assets/report/page.tsx
+GET /fixed-assets/export/xlsx${statusFilter   <- app/(dashboard)/fixed-assets/page.tsx, app/(dashboard)/fixed-assets/report/page.tsx
+GET /global-products  <- app/(dashboard)/global-catalog/page.tsx
+GET /global-products/barcode/${encodeURIComponent(form.barcode.trim())}  <- app/(dashboard)/products/page.tsx
+GET /ingredients  <- app/(dashboard)/ingredients/page.tsx, app/(dashboard)/products/page.tsx
+GET /inventory/batches  <- app/(dashboard)/inventory/page.tsx
+GET /inventory/expiring  <- app/(dashboard)/inventory/page.tsx
+GET /inventory/forecast  <- app/(dashboard)/inventory/page.tsx
+GET /inventory/integrity  <- app/(dashboard)/inventory/integrity/page.tsx
+GET /inventory/movements  <- app/(dashboard)/inventory/page.tsx
+GET /inventory/stock  <- app/(dashboard)/inventory/page.tsx
+GET /inventory/stock-alerts  <- app/(dashboard)/stock-alerts/page.tsx
+GET /inventory/stock-counts  <- app/(dashboard)/inventory/page.tsx
+GET /inventory/stock-counts/${id}  <- app/(dashboard)/inventory/page.tsx
+GET /inventory/transfers  <- app/(dashboard)/inventory/page.tsx
+GET /invoices  <- app/(dashboard)/invoices/page.tsx
+GET /invoices/${id}  <- app/(dashboard)/invoices/page.tsx
+GET /journal-entries  <- app/(dashboard)/accounting/page.tsx
+GET /kitchen  <- app/(dashboard)/kitchen/page.tsx
+GET /kitchen/stations/all  <- app/(dashboard)/kitchen/page.tsx
+GET /kitchen/throughput-report  <- app/(dashboard)/reports/page.tsx
+GET /loyalty/kpis  <- app/(dashboard)/loyalty/page.tsx
+GET /loyalty/tiers  <- app/(dashboard)/loyalty/page.tsx
+GET /modifiers/groups  <- lib/pos/usePOS.ts, lib/sync.ts
+GET /notifications  <- components/layout/NotificationBell.tsx
+GET /notifications/unread-count  <- components/layout/NotificationBell.tsx
+GET /onboarding  <- app/(dashboard)/layout.tsx, app/onboarding/page.tsx
+GET /orders/qr  <- app/(dashboard)/qr-orders/page.tsx
+GET /outlet-requests/suggestions  <- app/(dashboard)/inventory/outlet-requests/page.tsx
+GET /outlets  <- app/(dashboard)/inventory/outlet-requests/page.tsx, app/(dashboard)/inventory/page.tsx, app/(dashboard)/outlets/page.tsx
+GET /platform/audit-log  <- app/admin/audit-log/page.tsx
+GET /platform/demo-tenants  <- app/admin/demo-tenants/page.tsx
+GET /platform/master-products  <- app/admin/master-catalog/page.tsx
+GET /platform/operations  <- app/admin/operations/page.tsx
+GET /platform/plans  <- app/admin/plans/page.tsx, app/admin/tenants/[id]/page.tsx
+GET /platform/subscriptions  <- app/admin/subscriptions/page.tsx
+GET /platform/subscriptions/stats  <- app/admin/subscriptions/page.tsx
+GET /platform/tenants  <- app/admin/tenants/page.tsx
+GET /platform/tenants/${id}  <- app/admin/tenants/[id]/page.tsx
+GET /platform/tenants/${id}/metrics  <- app/admin/tenants/[id]/page.tsx
+GET /production  <- app/(dashboard)/production/page.tsx
+GET /production/products  <- app/(dashboard)/production/page.tsx
+GET /products  <- app/(dashboard)/inventory/outlet-requests/page.tsx, app/(dashboard)/inventory/page.tsx, app/(dashboard)/invoices/page.tsx
+GET /products/${product.id}/recipe  <- app/(dashboard)/products/page.tsx
+GET /products/  <- app/(dashboard)/products/[id]/page.tsx
+GET /public/delivery-orders  <- app/order/[slug]/page.tsx
+GET /public/orders  <- app/menu/[slug]/[tableHash]/page.tsx
+GET /public/site  <- app/home/page.tsx
+GET /purchase-orders  <- app/(dashboard)/credit-notes/page.tsx
+GET /purchase-orders/${po.id}  <- app/(dashboard)/purchasing/page.tsx
+GET /purchase-requests  <- app/(dashboard)/purchase-requests/page.tsx
+GET /purchasing/analytics  <- app/(dashboard)/purchasing/analytics/page.tsx
+GET /quotes  <- app/(dashboard)/quotes/page.tsx
+GET /quotes/${id}  <- app/(dashboard)/quotes/page.tsx
+GET /quotes/${q.id}  <- app/(dashboard)/quotes/page.tsx
+GET /reconciliation  <- app/(dashboard)/reconciliation/page.tsx
+GET /register/${id}  <- app/(dashboard)/register-sessions/page.tsx
+GET /register/denominations  <- app/(dashboard)/register-sessions/page.tsx, app/(dashboard)/settings/page.tsx
+GET /register/history  <- app/(dashboard)/register-sessions/page.tsx
+GET /register/status  <- app/(dashboard)/layout.tsx, app/(dashboard)/register-sessions/page.tsx
+GET /replenishment/plan${q}  <- app/(dashboard)/purchasing/replenishment/page.tsx
+GET /reports/balance-sheet  <- app/(dashboard)/accounting/page.tsx
+GET /reports/cash-flow  <- app/(dashboard)/reports/page.tsx
+GET /reports/income-statement  <- app/(dashboard)/accounting/page.tsx
+GET /reservations  <- app/(dashboard)/tables/page.tsx
+GET /reservations/conflicts  <- app/(dashboard)/reservations/page.tsx
+GET /rfqs  <- app/(dashboard)/rfqs/page.tsx
+GET /rfqs/${params.id}  <- app/(dashboard)/rfqs/[id]/page.tsx
+GET /sales${qs   <- app/(dashboard)/sales/page.tsx
+GET /sales  <- app/(dashboard)/delivery/page.tsx, app/(dashboard)/page.tsx, app/(dashboard)/payments/page.tsx
+GET /sales/by-user  <- app/(dashboard)/reports/page.tsx
+GET /sales/dashboard${oParam   <- app/(dashboard)/page.tsx
+GET /sales/dashboard  <- components/pos/CartEmptyState.tsx
+GET /sales/floor-seat-report  <- app/(dashboard)/reports/page.tsx
+GET /sales/gst-report  <- app/(dashboard)/reports/page.tsx
+GET /sales/gst-report/export/xlsx  <- app/(dashboard)/reports/page.tsx
+GET /sales/paginated  <- components/pos/CartEmptyState.tsx
+GET /sales/report  <- app/(dashboard)/page.tsx, app/(dashboard)/reports/page.tsx
+GET /sales/report/export/xlsx  <- app/(dashboard)/reports/page.tsx
+GET /sales/tax-summary  <- app/(dashboard)/reports/page.tsx
+GET /sales/top-products  <- app/(dashboard)/reports/page.tsx
+GET /settings  <- app/(dashboard)/customers/[id]/page.tsx, app/(dashboard)/expenses/page.tsx, app/(dashboard)/invoices/page.tsx
+GET /settings/email-templates  <- app/(dashboard)/settings/email-templates/page.tsx
+GET /settings/export  <- app/(dashboard)/settings/page.tsx
+GET /supplier-returns  <- app/(dashboard)/credit-notes/page.tsx
+GET /suppliers  <- app/(dashboard)/products/page.tsx, app/(dashboard)/purchase-requests/page.tsx, app/(dashboard)/purchasing/page.tsx
+GET /system/backups  <- app/(dashboard)/system/backups/page.tsx
+GET /system/backups/status  <- app/(dashboard)/system/backups/page.tsx
+GET /system/permissions-audit  <- app/(dashboard)/system/permissions-audit/page.tsx
+GET /system/security-audit  <- app/(dashboard)/system/security-audit/page.tsx
+GET /tables  <- app/(dashboard)/operations/page.tsx, app/(dashboard)/pos/restaurant/page.tsx, app/(dashboard)/reservations/page.tsx
+GET /tables/${table.id}/timeline  <- app/(dashboard)/operations/page.tsx
+GET /tables/${tableId}/activities  <- app/(dashboard)/tables/page.tsx
+GET /tables/floors  <- app/(dashboard)/tables/page.tsx, components/tables/FloorDesigner.tsx
+GET /tables/floors/${floorId}/full  <- components/tables/FloorDesigner.tsx
+GET /tables/occupancy  <- app/(dashboard)/operations/page.tsx, components/tables/FloorDesigner.tsx
+GET /tables/sections  <- app/(dashboard)/tables/page.tsx
+GET /tax-groups  <- app/(dashboard)/products/page.tsx, app/(dashboard)/settings/page.tsx
+GET /templates/product-import-template.csv  <- app/(dashboard)/products/page.tsx
+GET /units  <- app/(dashboard)/products/page.tsx, app/(dashboard)/settings/page.tsx
+GET /users  <- app/(dashboard)/users/page.tsx
+GET /variants/product/${product.id}  <- app/(dashboard)/products/page.tsx
+GET /variants/product/${variantProduct.id}  <- app/(dashboard)/products/page.tsx
+GET /waiters  <- app/(dashboard)/tables/page.tsx, app/(dashboard)/waiters/page.tsx, lib/pos/usePOS.ts
+GET /waitlist  <- app/(dashboard)/operations/page.tsx, app/(dashboard)/tables/page.tsx, components/tables/WaitlistPanel.tsx
+GET /waitlist/promotions  <- components/tables/PromotionPanel.tsx
+POST /accounts  <- app/(dashboard)/accounting/page.tsx
+POST /asset-categories  <- app/(dashboard)/fixed-assets/categories/page.tsx
+POST /auth/login  <- store/auth.ts
+POST /auth/register  <- store/auth.ts
+POST /auth/switch-tenant  <- store/auth.ts
+POST /billing/activate  <- app/(dashboard)/billing/page.tsx
+POST /categories  <- app/(dashboard)/categories/page.tsx
+POST /credit-notes  <- app/(dashboard)/credit-notes/page.tsx
+POST /credit-notes/${applyTarget.id}/apply  <- app/(dashboard)/credit-notes/page.tsx
+POST /credit-notes/${note.id}/expire  <- app/(dashboard)/credit-notes/page.tsx
+POST /customer-display/token  <- app/(dashboard)/settings/page.tsx
+POST /customers  <- app/(dashboard)/customers/page.tsx, lib/pos/usePOS.ts
+POST /customers/${customer.id}/receive-payment  <- app/(dashboard)/customers/[id]/page.tsx
+POST /delivery/drivers  <- app/(dashboard)/delivery/page.tsx
+POST /delivery/orders  <- app/(dashboard)/delivery/page.tsx
+POST /expenses  <- app/(dashboard)/expenses/page.tsx
+POST /fixed-assets  <- app/(dashboard)/fixed-assets/page.tsx
+POST /fixed-assets/${asset.id}/allowance  <- app/(dashboard)/fixed-assets/[id]/page.tsx
+POST /fixed-assets/${asset.id}/depreciate  <- app/(dashboard)/fixed-assets/[id]/page.tsx
+POST /fixed-assets/${asset.id}/dispose  <- app/(dashboard)/fixed-assets/[id]/page.tsx
+POST /fixed-assets/${assetId}/maintenance  <- app/(dashboard)/fixed-assets/[id]/page.tsx
+POST /fixed-assets/${assetId}/transfers  <- app/(dashboard)/fixed-assets/[id]/page.tsx
+POST /fixed-assets/batch-allowance  <- app/(dashboard)/fixed-assets/page.tsx
+POST /fixed-assets/batch-depreciate  <- app/(dashboard)/fixed-assets/page.tsx
+POST /global-products  <- app/(dashboard)/global-catalog/page.tsx
+POST /goods-receipts  <- app/(dashboard)/purchasing/page.tsx
+POST /goods-receipts/direct  <- app/(dashboard)/purchasing/page.tsx
+POST /ingredients  <- app/(dashboard)/ingredients/page.tsx
+POST /inventory/adjust  <- app/(dashboard)/inventory/page.tsx
+POST /inventory/batches  <- app/(dashboard)/inventory/page.tsx
+POST /inventory/integrity/rebuild  <- app/(dashboard)/inventory/integrity/page.tsx
+POST /inventory/stock-counts  <- app/(dashboard)/inventory/page.tsx
+POST /inventory/transfers  <- app/(dashboard)/inventory/page.tsx
+POST /inventory/wastage  <- app/(dashboard)/inventory/page.tsx
+POST /invoices  <- app/(dashboard)/invoices/page.tsx
+POST /invoices/from-quote/${q.id}  <- app/(dashboard)/quotes/page.tsx
+POST /invoices/from-sales  <- app/(dashboard)/invoices/page.tsx
+POST /journal-entries  <- app/(dashboard)/accounting/page.tsx
+POST /kitchen/stations  <- app/(dashboard)/kitchen/page.tsx
+POST /loyalty/recalculate  <- app/(dashboard)/loyalty/page.tsx
+POST /loyalty/redeem  <- lib/pos/usePOS.ts
+POST /loyalty/tiers  <- app/(dashboard)/loyalty/page.tsx
+POST /onboarding/complete  <- app/onboarding/page.tsx
+POST /outlet-requests  <- app/(dashboard)/inventory/outlet-requests/page.tsx, app/(dashboard)/inventory/page.tsx
+POST /outlet-requests/${id}/${action}  <- app/(dashboard)/inventory/outlet-requests/page.tsx
+POST /outlets  <- app/(dashboard)/outlets/page.tsx
+POST /platform/demo-tenants  <- app/admin/demo-tenants/page.tsx
+POST /platform/master-products  <- app/admin/master-catalog/page.tsx
+POST /platform/operations/maintenance  <- app/admin/operations/page.tsx
+POST /platform/plans  <- app/admin/plans/page.tsx
+POST /platform/subscriptions/${id}/approve  <- app/admin/subscriptions/page.tsx
+POST /platform/subscriptions/${id}/reject  <- app/admin/subscriptions/page.tsx
+POST /platform/tenants  <- app/admin/tenants/page.tsx
+POST /platform/tenants/${id}/compute-metrics  <- app/admin/tenants/[id]/page.tsx
+POST /platform/tenants/${id}/impersonate  <- app/admin/tenants/[id]/page.tsx
+POST /production  <- app/(dashboard)/production/page.tsx
+POST /products  <- app/(dashboard)/pos/cafe/page.tsx, app/(dashboard)/pos/restaurant/page.tsx, app/(dashboard)/pos/retail/page.tsx
+POST /products/${recipeProduct.id}/recipe  <- app/(dashboard)/products/page.tsx
+POST /products/  <- app/(dashboard)/products/[id]/page.tsx
+POST /products/batch-archive  <- app/(dashboard)/products/page.tsx
+POST /products/batch-delete  <- app/(dashboard)/products/page.tsx
+POST /products/batch-generate-barcodes  <- app/(dashboard)/products/page.tsx
+POST /purchase-orders  <- app/(dashboard)/purchasing/page.tsx
+POST /purchase-orders/${id}/approve  <- app/(dashboard)/purchasing/page.tsx
+POST /purchase-orders/${id}/reject  <- app/(dashboard)/purchasing/page.tsx
+POST /purchase-orders/${id}/submit  <- app/(dashboard)/purchasing/page.tsx
+POST /purchase-orders/${paymentTarget.id}/payment  <- app/(dashboard)/purchasing/page.tsx
+POST /purchase-orders/${selectedPO.id}/return  <- app/(dashboard)/purchasing/page.tsx
+POST /purchase-requests/${id}/mark-sent  <- app/(dashboard)/purchase-requests/page.tsx
+POST /purchase-requests/${id}/revert-draft  <- app/(dashboard)/purchase-requests/page.tsx
+POST /purchase-requests/${showConvert.id}/convert-to-po  <- app/(dashboard)/purchase-requests/page.tsx
+POST /purchase-requests/auto-generate  <- app/(dashboard)/purchase-requests/page.tsx, app/(dashboard)/stock-alerts/page.tsx
+POST /quotes  <- app/(dashboard)/quotes/page.tsx
+POST /register/${status.session.id}/events  <- app/(dashboard)/register-sessions/page.tsx
+POST /register/close  <- app/(dashboard)/register-sessions/page.tsx
+POST /register/open  <- app/(dashboard)/register-sessions/page.tsx
+POST /replenishment/generate-po  <- app/(dashboard)/purchasing/replenishment/page.tsx
+POST /replenishment/generate-pr  <- app/(dashboard)/purchasing/replenishment/page.tsx
+POST /replenishment/generate-rfq  <- app/(dashboard)/purchasing/replenishment/page.tsx
+POST /replenishment/transfer  <- app/(dashboard)/purchasing/replenishment/page.tsx
+POST /reservations  <- app/(dashboard)/reservations/page.tsx, app/(dashboard)/tables/page.tsx
+POST /reservations/reconcile-no-shows  <- app/(dashboard)/reservations/page.tsx
+POST /rfqs  <- app/(dashboard)/rfqs/page.tsx
+POST /rfqs/${id}/cancel  <- app/(dashboard)/rfqs/page.tsx
+POST /rfqs/${id}/close  <- app/(dashboard)/rfqs/page.tsx
+POST /rfqs/${id}/next-round  <- app/(dashboard)/rfqs/page.tsx
+POST /rfqs/${id}/send  <- app/(dashboard)/rfqs/page.tsx
+POST /rfqs/${params.id}/award  <- app/(dashboard)/rfqs/[id]/page.tsx
+POST /sales  <- lib/pos/usePOS.ts, lib/sync.ts
+POST /sales/${actionSale.id}/refund  <- app/(dashboard)/payments/page.tsx
+POST /sales/${actionSale.id}/void  <- app/(dashboard)/payments/page.tsx
+POST /sales/${s.id}/reject  <- app/(dashboard)/payments/page.tsx
+POST /sales/${s.id}/verify  <- app/(dashboard)/payments/page.tsx
+POST /settings/test-email  <- app/(dashboard)/settings/page.tsx
+POST /suppliers  <- app/(dashboard)/suppliers/page.tsx
+POST /system/backups/${id}/validate  <- app/(dashboard)/system/backups/page.tsx
+POST /system/backups/create  <- app/(dashboard)/system/backups/page.tsx
+POST /tables  <- app/(dashboard)/tables/page.tsx
+POST /tables/${id}/bill  <- app/(dashboard)/tables/page.tsx
+POST /tables/${id}/cleaning  <- app/(dashboard)/tables/page.tsx
+POST /tables/${id}/cleaning/complete  <- app/(dashboard)/tables/page.tsx
+POST /tables/${selected.id}/generate-qr  <- app/(dashboard)/tables/page.tsx
+POST /tables/${selected.id}/merge  <- app/(dashboard)/tables/page.tsx
+POST /tables/${selected.id}/split  <- app/(dashboard)/tables/page.tsx
+POST /tables/${selected.id}/transfer  <- app/(dashboard)/tables/page.tsx
+POST /tables/floors  <- components/tables/FloorDesigner.tsx
+POST /tables/floors/${currentFloorId}/objects  <- components/tables/FloorDesigner.tsx
+POST /tables/sections  <- app/(dashboard)/tables/page.tsx
+POST /users  <- app/(dashboard)/users/page.tsx
+POST /variants/product/${variantProduct.id}  <- app/(dashboard)/products/page.tsx
+POST /waiters  <- app/(dashboard)/waiters/page.tsx
+POST /waitlist  <- components/tables/WaitlistPanel.tsx
+POST /waitlist/${entryId}/promote  <- components/tables/PromotionPanel.tsx
+PUT /accounts/${editingAccount.id}  <- app/(dashboard)/accounting/page.tsx
+PUT /asset-categories/${editing.id}  <- app/(dashboard)/fixed-assets/categories/page.tsx
+PUT /categories/${editing.id}  <- app/(dashboard)/categories/page.tsx
+PUT /customers/${editing.id}  <- app/(dashboard)/customers/page.tsx
+PUT /delivery/orders/${assignTarget.id}/assign  <- app/(dashboard)/delivery/page.tsx
+PUT /delivery/orders/${id}/status  <- app/(dashboard)/delivery/page.tsx
+PUT /delivery/orders/${proofTarget.id}/proof  <- app/(dashboard)/delivery/page.tsx
+PUT /expenses/${editing.id}  <- app/(dashboard)/expenses/page.tsx
+PUT /fixed-assets/${editing.id}  <- app/(dashboard)/fixed-assets/page.tsx
+PUT /global-products/${editing.id}  <- app/(dashboard)/global-catalog/page.tsx
+PUT /ingredients/${editing.id}  <- app/(dashboard)/ingredients/page.tsx
+PUT /inventory/stock-counts/${id}/complete  <- app/(dashboard)/inventory/page.tsx
+PUT /inventory/transfers/${id}/accept  <- app/(dashboard)/inventory/page.tsx
+PUT /inventory/transfers/${id}/cancel  <- app/(dashboard)/inventory/page.tsx
+PUT /invoices/${inv.id}/status  <- app/(dashboard)/invoices/page.tsx
+PUT /kitchen/${orderId}/assign  <- app/(dashboard)/kitchen/page.tsx
+PUT /kitchen/${orderId}/cancel  <- app/(dashboard)/kitchen/page.tsx
+PUT /kitchen/${orderId}/item-status  <- app/(dashboard)/kitchen/page.tsx
+PUT /kitchen/${orderId}/priority  <- app/(dashboard)/kitchen/page.tsx
+PUT /kitchen/${orderId}/status  <- app/(dashboard)/kitchen/page.tsx
+PUT /kitchen/stations/${editingStation.id}  <- app/(dashboard)/kitchen/page.tsx
+PUT /loyalty/tiers/${editing.id}  <- app/(dashboard)/loyalty/page.tsx
+PUT /notifications/${id}/read  <- components/layout/NotificationBell.tsx
+PUT /onboarding/apply  <- app/onboarding/page.tsx
+PUT /orders/qr/${id}/status  <- app/(dashboard)/qr-orders/page.tsx
+PUT /outlets/${editing.id}  <- app/(dashboard)/outlets/page.tsx
+PUT /platform/master-products/${editing.id}  <- app/admin/master-catalog/page.tsx
+PUT /platform/plans/${editing.id}  <- app/admin/plans/page.tsx
+PUT /platform/tenants/${id}  <- app/admin/tenants/[id]/page.tsx
+PUT /platform/tenants/${tenant.id}  <- app/admin/tenants/page.tsx
+PUT /products/${editing.id}  <- app/(dashboard)/products/page.tsx
+PUT /products/${p.id}  <- app/(dashboard)/products/page.tsx
+PUT /products/${product.id}  <- app/(dashboard)/pos/cafe/page.tsx, app/(dashboard)/products/page.tsx
+PUT /purchase-orders/${id}/status  <- app/(dashboard)/purchasing/page.tsx
+PUT /purchase-requests/${editing!.id}  <- app/(dashboard)/purchase-requests/page.tsx
+PUT /quotes/${editing.id}  <- app/(dashboard)/quotes/page.tsx
+PUT /quotes/${q.id}/status  <- app/(dashboard)/quotes/page.tsx
+PUT /reservations/${editing.id}  <- app/(dashboard)/reservations/page.tsx
+PUT /reservations/${id}  <- app/(dashboard)/reservations/page.tsx, app/(dashboard)/tables/page.tsx
+PUT /reservations/${id}/status  <- app/(dashboard)/reservations/page.tsx, app/(dashboard)/tables/page.tsx
+PUT /sales/${heldSaleId}/complete  <- lib/pos/usePOS.ts
+PUT /settings  <- app/(dashboard)/expenses/page.tsx, app/(dashboard)/settings/page.tsx
+PUT /settings/email-templates/${editing.key}  <- app/(dashboard)/settings/email-templates/page.tsx
+PUT /suppliers/${editing.id}  <- app/(dashboard)/suppliers/page.tsx
+PUT /tables/${id}/cleaner  <- app/(dashboard)/tables/page.tsx
+PUT /tables/${id}/status  <- app/(dashboard)/tables/page.tsx
+PUT /tables/${id}/waiter  <- app/(dashboard)/tables/page.tsx
+PUT /tables/${selected.id}  <- app/(dashboard)/tables/page.tsx
+PUT /tables/${t.id}  <- components/tables/FloorDesigner.tsx
+PUT /tables/${table.id}/status  <- app/(dashboard)/pos/restaurant/page.tsx
+PUT /tables/floors/${currentFloorId}  <- components/tables/FloorDesigner.tsx
+PUT /tables/objects/${o.id}  <- components/tables/FloorDesigner.tsx
+PUT /users/${id}  <- app/(dashboard)/users/page.tsx
+PUT /users/${permUser.id}  <- app/(dashboard)/users/page.tsx
+PUT /users/${user!.id}  <- app/(dashboard)/profile/page.tsx
+PUT /variants/${editVariant.id}  <- app/(dashboard)/products/page.tsx
+PUT /waiters/${id}  <- app/(dashboard)/waiters/page.tsx
+PUT /waitlist/${entryId}/status  <- app/(dashboard)/tables/page.tsx
+PUT /waitlist/${id}/status  <- components/tables/WaitlistPanel.tsx

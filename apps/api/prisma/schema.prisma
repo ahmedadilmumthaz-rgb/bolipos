@@ -1,0 +1,2324 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Tenant ───────────────────────────────────────────────
+model Plan {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  maxUsers     Int      @default(5)
+  maxOutlets   Int      @default(1)
+  modules      String[]
+  monthlyPrice Float    @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  tenants       Tenant[]       @relation("PlanToTenant")
+  subscriptions Subscription[]
+}
+
+// ─── Subscription (plan billing & manual activation workflow) ───
+model Subscription {
+  id               String    @id @default(cuid())
+  tenantId         String
+  planId           String?
+  status           String    @default("trial") // trial, pending_payment, active, expired, suspended, cancelled, rejected
+  paymentMethod    String?   // bank_transfer, cash, other
+  paymentReference String?   // MIB/BML transfer reference
+  amount           Float     @default(0)
+  invoiceNumber    String?   @unique
+  startDate        DateTime?
+  expiryDate       DateTime?
+  activatedBy      String?
+  activatedAt      DateTime?
+  notes            String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  plan   Plan?  @relation(fields: [planId], references: [id])
+
+  @@index([tenantId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Tenant {
+  id         String    @id @default(cuid())
+  name       String
+  slug       String    @unique
+  storeId    String    @unique @default("")
+  status     String    @default("trial") // active, trial, suspended, expired, archived
+  plan       String    @default("trial")
+  modules    String[]
+  businessType        String?
+  onboardingCompleted Boolean  @default(false)
+  isDemo              Boolean  @default(false)
+  planId     String?
+  expiryDate DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  assignedPlan Plan? @relation("PlanToTenant", fields: [planId], references: [id])
+
+  users               User[]
+  outlets             Outlet[]
+  products            Product[]
+  categories          Category[]
+  customers           Customer[]
+  sales               Sale[]
+  tables              RestaurantTable[]
+  tableSections       TableSection[]
+  floors              RestaurantFloor[]
+  floorObjects        FloorObject[]
+  modifierGroups      ModifierGroup[]
+  suppliers           Supplier[]
+  supplierDeliveries  SupplierDelivery[]
+  supplierInvoices    SupplierInvoice[]
+  supplierMessages    SupplierMessage[]
+  purchaseOrders      PurchaseOrder[]
+  goodsReceipts       GoodsReceipt[]
+  supplierReturns     SupplierReturn[]
+  supplierCreditNotes SupplierCreditNote[]
+  supplierCreditApplications SupplierCreditApplication[]
+  ingredients         Ingredient[]
+  loyaltyTiers        LoyaltyTier[]
+  loyaltyTransactions LoyaltyTransaction[]
+  loyaltyTierHistory  LoyaltyTierHistory[]
+  accounts            Account[]
+  journalEntries      JournalEntry[]
+  settings            TenantSettings?
+  notifications       Notification[]
+  registerSessions    RegisterSession[]
+  qrOrders            QrOrder[]
+  deliveryOrders      DeliveryOrder[]
+  drivers             Driver[]
+  payments            CustomerPayment[]
+  waiters             Waiter[]
+  waitlistEntries     WaitlistEntry[]
+  kitchenStations     KitchenStation[]
+  kitchenOrders       KitchenOrder[]
+  auditLogs           AuditLog[]
+  tenantUsers         TenantUser[]
+  stockTransfers      StockTransfer[]
+  outletStockRequests OutletStockRequest[]
+  stockBatches        StockBatch[]
+  stockCounts         StockCount[]
+  brands              Brand[]
+  units               Unit[]
+  taxGroups           TaxGroup[]
+  customerGroups      CustomerGroup[]
+  expenses            Expense[]
+  invoices            Invoice[]
+  quotes              Quote[]
+  assetCategories     AssetCategory[]
+  fixedAssets         FixedAsset[]
+  productUnits        ProductUnit[]
+  purchaseRequests    PurchaseRequest[]
+  productOverrides    TenantProductOverride[]
+  metrics             TenantMetric[]
+  outletSettings      OutletSettings[]
+  productOutlets      ProductOutlet[]
+  productionRuns      ProductionRun[]
+  rfqs                RequestForQuote[]
+  backupJobs          BackupJob[]
+  subscriptions       Subscription[]
+  emailTemplates      EmailTemplate[]
+}
+
+model TenantMetric {
+  id             String   @id @default(cuid())
+  tenantId       String
+  totalSales     Int      @default(0)
+  totalCustomers Int      @default(0)
+  totalProducts  Int      @default(0)
+  totalOutlets   Int      @default(0)
+  totalUsers     Int      @default(0)
+  recordedAt     DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@index([recordedAt])
+}
+
+// ─── Outlet ───────────────────────────────────────────────
+model Outlet {
+  id        String   @id @default(cuid())
+  tenantId  String
+  code      String?  @unique // human-friendly unique code for staff login, e.g. "ABC-01"
+  name      String
+  type      String   @default("retail")
+  address   String?
+  phone     String?
+  settings  String? // JSON: { businessMode, currency, taxRate, receiptConfig, ... } overrides (legacy)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  tenant          Tenant          @relation(fields: [tenantId], references: [id])
+  users           User[]
+  sourceTransfers StockTransfer[] @relation("sourceTransfers")
+  destTransfers   StockTransfer[] @relation("destTransfers")
+  requestingRequests OutletStockRequest[] @relation("requestingRequests")
+  supplyingRequests  OutletStockRequest[] @relation("supplyingRequests")
+  stockCounts     StockCount[]
+  outletSettings  OutletSettings?
+  productOutlets  ProductOutlet[]
+  purchaseOrders  PurchaseOrder[]
+  goodsReceipts   GoodsReceipt[]
+  supplierReturns SupplierReturn[]
+  creditNotes     SupplierCreditNote[]
+  rfqs            RequestForQuote[]
+
+  @@index([tenantId])
+}
+
+// ─── OutletSettings (per-outlet operational config) ────────
+model OutletSettings {
+  id                   String  @id @default(cuid())
+  outletId             String  @unique
+  tenantId             String
+  businessMode         String  @default("retail")
+  currency             String  @default("MVR")
+  defaultTaxRate       Float   @default(0)
+  timezone             String  @default("Indian/Maldives")
+  defaultPaymentMethod String  @default("cash")
+  receiptHeader        String  @default("")
+  receiptFooter        String  @default("Thank you for your business!")
+  receiptShowPrices    Boolean @default(true)
+  receiptPaperSize     String  @default("80mm")
+  receiptColor         String  @default("#6366f1")
+  businessName         String  @default("")
+  receiptLogo          String? @default("")
+  businessAddress      String  @default("")
+  businessPhone        String  @default("")
+  businessEmail        String  @default("")
+  businessRegNo        String  @default("")
+  denominations        String?
+
+  enabledPaymentMethods String?
+
+  taxCalculationMode String  @default("per_transaction")
+  maxDiscountPercent Float   @default(100)
+  roundingMode       String  @default("none")
+  requireCustomer    Boolean @default(false)
+  quickCashAmounts   String?
+
+  defaultPrinter       String @default("")
+  taxName              String @default("GST")
+  gstRate              Float  @default(0)
+  gstRegNo             String @default("")
+  reservationBufferMin Int    @default(30)
+  noShowGraceMin       Int    @default(30)
+  defaultGuestCount    Int    @default(2)
+  openingHour          String @default("11:00")
+  closingHour          String @default("23:00")
+
+  taxInclusivePricing Boolean @default(false)
+
+  defaultPrepMinutes Int     @default(15)
+  autoRouteToStation Boolean @default(true)
+
+  invoicePrefix              String  @default("INV-")
+  invoiceNextNumber          Int     @default(1)
+  quotePrefix                String  @default("QTE-")
+  quoteNextNumber            Int     @default(1)
+  defaultTerms               String  @default("")
+  publicNotes                String  @default("")
+  documentShowLogo           Boolean @default(true)
+  documentShowWatermark      Boolean @default(true)
+  documentShowAmountWords    Boolean @default(true)
+  documentShowQR             Boolean @default(true)
+  documentShowTaxBreakdown   Boolean @default(true)
+  documentFooter             String  @default("")
+  expenseBudgets             String?
+  salesTargets               String?
+  assetPrefix                String  @default("AST")
+  assetNextNumber            Int     @default(1)
+  lowValueThreshold          Float   @default(5000)
+  defaultDeprFrequency       String  @default("monthly")
+  prPrefix                   String  @default("PR")
+  prNextNumber               Int     @default(1)
+  autoCreatePR               Boolean @default(true)
+  defaultPackageLabel        String?
+  defaultPackageInstructions String?
+  poRequireApproval          Boolean @default(false)
+  poApprovalThreshold        Float   @default(0)
+
+  updatedAt DateTime @updatedAt
+
+  outlet Outlet @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+}
+
+// ─── ProductOutlet (per-outlet price/stock override) ───────
+model ProductOutlet {
+  id           String   @id @default(cuid())
+  productId    String
+  outletId     String
+  tenantId     String
+  sellingPrice Float?
+  costPrice    Float?
+  stock        Int?
+  updatedAt    DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  outlet  Outlet  @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+
+  @@unique([productId, outletId])
+  @@index([outletId])
+  @@index([tenantId])
+}
+
+// ─── User ─────────────────────────────────────────────────
+model User {
+  id                       String    @id @default(cuid())
+  tenantId                 String
+  outletId                 String?
+  email                    String
+  password                 String
+  name                     String
+  role                     String    @default("cashier")
+  permissions              String? // JSON: ["can_refund","can_void","can_discount","can_edit_price","can_view_reports","can_adjust_inventory","can_verify_payments","can_manage_users"]
+  isActive                 Boolean   @default(true)
+  emailVerified            Boolean   @default(false)
+  verificationToken        String?   @unique
+  verificationTokenExpires DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id])
+  outlet Outlet? @relation(fields: [outletId], references: [id])
+  sales  Sale[]
+  tenantAccess TenantUser[]
+
+  @@unique([tenantId, email])
+  @@index([tenantId])
+}
+
+// ─── Multi-tenant user access (additional store memberships) ───
+// A user's primary tenant is `User.tenantId`; extra stores are linked here.
+model TenantUser {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String
+  role      String   @default("cashier")
+  createdAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, tenantId])
+  @@index([tenantId])
+}
+
+// ─── Category ─────────────────────────────────────────────
+model Category {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  parentId  String?
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  tenant   Tenant     @relation(fields: [tenantId], references: [id])
+  parent   Category?  @relation("CategoryParent", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryParent")
+  products Product[]
+
+  @@index([tenantId])
+}
+
+// ─── Brand ────────────────────────────────────────────────
+model Brand {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  createdAt DateTime @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  products Product[]
+
+  @@index([tenantId])
+}
+
+// ─── Unit ─────────────────────────────────────────────────
+model Unit {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String // pcs, kg, g, l, ml, box, pack
+  createdAt DateTime @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  products Product[]
+
+  @@index([tenantId])
+}
+
+// ─── TaxGroup ─────────────────────────────────────────────
+model TaxGroup {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String // Standard, Reduced, Zero, Exempt
+  rate      Float    @default(0)
+  createdAt DateTime @default(now())
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  products Product[]
+
+  @@index([tenantId])
+}
+
+// ─── Product ──────────────────────────────────────────────
+model Product {
+  id                  String   @id @default(cuid())
+  tenantId            String
+  name                String
+  sku                 String?
+  barcode             String?
+  categoryId          String?
+  brandId             String?
+  unitId              String?
+  taxGroupId          String?
+  sellingPrice        Float
+  costPrice           Float?
+  tax                 Float    @default(0)
+  isTaxable           Boolean  @default(true)
+  image               String?
+  description         String?
+  trackStock          Boolean  @default(false)
+  stock               Int      @default(0)
+  lowStockThreshold   Int?     @default(10)
+  reorderLevel        Int?
+  targetStock         Int?
+  minimumOrderQty     Int?
+  orderMultiple       Int?
+  preferredSupplierId String?
+  type                String   @default("standard") // standard | variant | serialized | kit | service | raw_material | digital
+  fallbackColor       String? // hex color for POS grid when no image
+  tags                String? // JSON array for search ["tag1","tag2"]
+  isActive            Boolean  @default(true)
+  isFavorite          Boolean  @default(false)
+  isPopular           Boolean  @default(false)
+  stationId           String?
+  outletId            String?
+  masterProductId     String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  tenant            Tenant                @relation(fields: [tenantId], references: [id])
+  category          Category?             @relation(fields: [categoryId], references: [id])
+  brand             Brand?                @relation(fields: [brandId], references: [id])
+  unit              Unit?                 @relation(fields: [unitId], references: [id])
+  taxGroup          TaxGroup?             @relation(fields: [taxGroupId], references: [id])
+  station           KitchenStation?       @relation(fields: [stationId], references: [id], onDelete: SetNull)
+  preferredSupplier Supplier?             @relation(fields: [preferredSupplierId], references: [id])
+  saleItems         SaleItem[]
+  modifierGroups    ModifierGroup[]
+  poItems           PurchaseOrderItem[]
+  prItems           PurchaseRequestItem[]
+  receiptItems      GoodsReceiptItem[]
+  supplierReturnItems SupplierReturnItem[]
+  recipeItems       RecipeItem[]
+  stockTransfers    StockTransfer[]
+  stockTransferItems StockTransferItem[]
+  outletStockRequestItems OutletStockRequestItem[]
+  stockBatches      StockBatch[]
+  stockCountItems   StockCountItem[]
+  stockMovements    StockMovement[]
+  invoiceItems      InvoiceItem[]
+  quoteItems        QuoteItem[]
+  rfqItems          RfqItem[]
+  quoteItemsSupplier SupplierQuoteItem[]
+
+  masterProduct  MasterProduct?   @relation("MasterToTenantProduct", fields: [masterProductId], references: [id], onDelete: SetNull)
+  variants       ProductVariant[]
+  units          ProductUnit[] // multiple UOMs
+  productOutlets ProductOutlet[]
+  productionRuns ProductionRun[]
+
+  @@index([tenantId])
+  @@index([sku])
+  @@index([barcode])
+}
+
+model ProductUnit {
+  id        String  @id @default(cuid())
+  tenantId  String
+  productId String
+  name      String // e.g. "case", "box", "piece"
+  scale     Float // e.g. 24 = 1 case = 24 pcs
+  isBase    Boolean @default(false) // inventory unit
+  isDefault Boolean @default(false) // POS sales unit
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+
+  @@index([productId])
+  @@index([tenantId])
+}
+
+// ─── MasterProduct (shared catalog) ──────────────────────────
+model MasterProduct {
+  id          String   @id @default(cuid())
+  barcode     String   @unique
+  name        String
+  brand       String?
+  category    String?
+  imageUrl    String?
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  overrides TenantProductOverride[]
+  products  Product[]               @relation("MasterToTenantProduct")
+
+  @@index([barcode])
+  @@index([name])
+}
+
+model TenantProductOverride {
+  id              String   @id @default(cuid())
+  tenantId        String
+  masterProductId String
+  sellingPrice    Float?
+  barcode         String?
+  costPrice       Float?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  masterProduct MasterProduct @relation(fields: [masterProductId], references: [id])
+  tenant        Tenant        @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, masterProductId])
+  @@index([tenantId])
+}
+
+// ─── Asset Management ─────────────────────────────────────
+model AssetCategory {
+  id                        String   @id @default(cuid())
+  tenantId                  String
+  code                      String
+  name                      String
+  description               String?
+  defaultUsefulLifeYears    Int?
+  defaultDepreciationMethod String?  @default("straight-line")
+  miraAssetClass            String?
+  capitalAllowanceRate      Float?
+  isActive                  Boolean  @default(true)
+  createdAt                 DateTime @default(now())
+
+  tenant Tenant       @relation(fields: [tenantId], references: [id])
+  assets FixedAsset[]
+
+  @@index([tenantId])
+  @@index([code])
+}
+
+model FixedAsset {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  assetCode          String // auto AST-2026-00001
+  assetTag           String?
+  name               String
+  description        String?
+  categoryId         String?
+  purchaseDate       DateTime
+  supplierName       String?
+  invoiceRef         String?
+  warrantyExpiry     DateTime?
+  location           String?
+  department         String?
+  cost               Float
+  salvageValue       Float    @default(0)
+  usefulLifeYears    Int
+  depreciationMethod String   @default("straight-line")
+
+  // Accounting (separate from tax)
+  accountingAccumulatedDepreciation Float @default(0)
+  accountingNetBookValue            Float
+
+  // MIRA Tax
+  miraAssetClass             String?
+  capitalAllowanceRate       Float?
+  taxWrittenDownValue        Float?
+  taxCapitalAllowanceClaimed Float   @default(0)
+
+  // Status
+  status                     String  @default("active") // active | disposed | fully_expensed
+  lowValueTreatment          Boolean @default(false)
+  lowValueImmediateDeduction Boolean @default(false)
+
+  // Disposal
+  disposalDate      DateTime?
+  disposalReason    String? // sold | scrapped | lost | destroyed | donated | transferred_out
+  disposalValue     Float?
+  disposalReference String?
+  disposalGainLoss  Float?
+  approvedBy        String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant              Tenant                     @relation(fields: [tenantId], references: [id])
+  category            AssetCategory?             @relation(fields: [categoryId], references: [id])
+  documents           AssetDocument[]
+  allowances          AssetCapitalAllowance[]
+  depreciationHistory AssetDepreciationHistory[]
+  transfers           AssetTransfer[]
+  maintenances        AssetMaintenance[]
+
+  @@index([tenantId])
+  @@index([assetCode])
+  @@index([status])
+}
+
+model AssetDocument {
+  id           String   @id @default(cuid())
+  assetId      String
+  fileName     String
+  fileUrl      String
+  documentType String // invoice | warranty | quotation | photo | service_record | disposal_approval
+  createdAt    DateTime @default(now())
+
+  asset FixedAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId])
+}
+
+model AssetCapitalAllowance {
+  id              String @id @default(cuid())
+  assetId         String
+  taxYear         Int
+  openingValue    Float
+  allowanceRate   Float
+  allowanceAmount Float
+  closingValue    Float
+
+  asset FixedAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, taxYear])
+  @@index([assetId])
+}
+
+model AssetDepreciationHistory {
+  id             String   @id @default(cuid())
+  assetId        String
+  periodDate     DateTime
+  amount         Float
+  journalEntryId String?
+  createdAt      DateTime @default(now())
+
+  asset FixedAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, periodDate])
+  @@index([assetId])
+}
+
+model AssetTransfer {
+  id           String   @id @default(cuid())
+  assetId      String
+  fromLocation String?
+  toLocation   String
+  transferDate DateTime
+  notes        String?
+  createdAt    DateTime @default(now())
+
+  asset FixedAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId])
+}
+
+model AssetMaintenance {
+  id              String    @id @default(cuid())
+  assetId         String
+  serviceDate     DateTime
+  nextServiceDate DateTime?
+  vendor          String?
+  description     String
+  cost            Float     @default(0)
+  attachmentId    String?
+  createdAt       DateTime  @default(now())
+
+  asset FixedAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@index([assetId])
+}
+
+// ─── ProductVariant ───────────────────────────────────────
+model ProductVariant {
+  id              String   @id @default(cuid())
+  tenantId        String
+  productId       String
+  name            String
+  sku             String?
+  barcode         String?
+  priceAdjustment Float    @default(0)
+  stock           Int      @default(0)
+  trackStock      Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@index([sku])
+  @@index([barcode])
+  @@index([tenantId])
+}
+
+// ─── ModifierGroup ────────────────────────────────────────
+model ModifierGroup {
+  id        String   @id @default(cuid())
+  tenantId  String
+  productId String?
+  name      String
+  required  Boolean  @default(false)
+  maxSelect Int      @default(0)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id])
+  product   Product?   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  modifiers Modifier[]
+
+  @@index([tenantId])
+  @@index([productId])
+}
+
+// ─── Modifier ─────────────────────────────────────────────
+model Modifier {
+  id              String   @id @default(cuid())
+  modifierGroupId String
+  name            String
+  price           Float    @default(0)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+
+  modifierGroup ModifierGroup @relation(fields: [modifierGroupId], references: [id], onDelete: Cascade)
+
+  @@index([modifierGroupId])
+}
+
+// ─── CustomerGroup ────────────────────────────────────────
+model CustomerGroup {
+  id          String   @id @default(cuid())
+  tenantId    String
+  name        String
+  description String?
+  discountPct Float    @default(0)
+  createdAt   DateTime @default(now())
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id])
+  customers Customer[]
+
+  @@index([tenantId])
+}
+
+// ─── Customer ─────────────────────────────────────────────
+model Customer {
+  id                 String   @id @default(cuid())
+  tenantId           String
+  name               String
+  phone              String?
+  email              String?
+  address            String?
+  groupId            String?
+  tierId             String?
+  gstTin             String?
+  creditLimit        Float    @default(0)
+  outstandingBalance Float    @default(0)
+  loyaltyPoints      Int      @default(0)
+  lifetimeSpend      Float    @default(0)
+  notes              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  tenant              Tenant               @relation(fields: [tenantId], references: [id])
+  group               CustomerGroup?       @relation(fields: [groupId], references: [id])
+  tier                LoyaltyTier?         @relation(fields: [tierId], references: [id])
+  sales               Sale[]
+  loyaltyTransactions LoyaltyTransaction[]
+  tierHistory         LoyaltyTierHistory[]
+  payments            CustomerPayment[]
+  invoices            Invoice[]
+  quotes              Quote[]
+  deliveryOrders      DeliveryOrder[]
+
+  @@index([tenantId])
+  @@index([phone])
+  @@index([tenantId, outstandingBalance])
+}
+
+// ─── CustomerPayment ──────────────────────────────────────
+model CustomerPayment {
+  id            String   @id @default(cuid())
+  tenantId      String
+  customerId    String
+  amount        Float
+  paymentMethod String   @default("cash")
+  note          String?
+  createdAt     DateTime @default(now())
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id])
+
+  @@index([tenantId])
+  @@index([customerId])
+  @@index([createdAt])
+  @@index([tenantId, createdAt])
+}
+
+// ─── Sale ─────────────────────────────────────────────────
+model Sale {
+  id                 String    @id @default(cuid())
+  tenantId           String
+  outletId           String?
+  userId             String
+  customerId         String?
+  tableId            String?
+  receiptSlug        String?   @unique
+  sessionId          String?
+  subtotal           Float
+  discount           Float     @default(0)
+  tax                Float     @default(0)
+  total              Float
+  status             String    @default("completed")
+  paymentMethod      String    @default("cash")
+  amountTendered     Float?
+  changeDue          Float?
+  tip                Float     @default(0)
+  waiterId           String?
+  note               String?
+  verificationStatus String? // null | pending | verified | rejected
+  verifiedBy         String?
+  verifiedAt         DateTime?
+  proofImage         String? // URL to uploaded proof image
+  clientSaleId       String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  tenant              Tenant               @relation(fields: [tenantId], references: [id])
+  customer            Customer?            @relation(fields: [customerId], references: [id])
+  session             RegisterSession?     @relation(fields: [sessionId], references: [id])
+  user                User                 @relation(fields: [userId], references: [id])
+  table               RestaurantTable?     @relation(fields: [tableId], references: [id])
+  waiter              Waiter?              @relation(fields: [waiterId], references: [id])
+  items               SaleItem[]
+  loyaltyTransactions LoyaltyTransaction[]
+  invoiceSales        InvoiceSale[]
+  deliveryOrders      DeliveryOrder[]
+
+  @@index([tenantId])
+  @@index([createdAt])
+  @@index([receiptSlug])
+  @@index([sessionId])
+  @@index([status])
+  @@index([userId])
+  @@index([waiterId])
+  @@index([tenantId, status, createdAt])
+  @@index([tenantId, customerId])
+  @@index([tenantId, paymentMethod])
+  @@unique([tenantId, clientSaleId])
+}
+
+// ─── Expense ──────────────────────────────────────────────
+model Expense {
+  id          String   @id @default(cuid())
+  tenantId    String
+  outletId    String?
+  category    String // rent, utilities, salaries, marketing, supplies, maintenance, other
+  amount      Float
+  gstAmount   Float    @default(0)
+  date        DateTime @default(now())
+  description String?
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@index([date])
+  @@index([category])
+}
+
+// ─── SaleItem ─────────────────────────────────────────────
+model SaleItem {
+  id               String  @id @default(cuid())
+  saleId           String
+  productId        String?
+  productName      String
+  quantity         Int
+  refundedQuantity Int     @default(0)
+  unitPrice        Float
+  totalPrice       Float
+  modifiers        String?
+  note             String?
+  course           String?
+  seatNumber       String?
+
+  sale    Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id])
+
+  @@index([saleId])
+  @@index([productId])
+}
+
+// ─── Invoice ───────────────────────────────────────────────
+model Invoice {
+  id            String    @id @default(cuid())
+  tenantId      String
+  customerId    String?
+  invoiceNumber String    @unique
+  invoiceDate   DateTime  @default(now())
+  dueDate       DateTime?
+  status        String    @default("draft") // draft, sent, paid, cancelled
+  subtotal      Float     @default(0)
+  tax           Float     @default(0)
+  total         Float     @default(0)
+  notes         String?
+  terms         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id])
+  customer Customer?     @relation(fields: [customerId], references: [id])
+  items    InvoiceItem[]
+  sales    InvoiceSale[]
+
+  @@index([tenantId])
+  @@index([customerId])
+  @@index([status])
+  @@index([invoiceDate])
+}
+
+model InvoiceItem {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  productId   String?
+  productName String
+  quantity    Int
+  unitPrice   Float
+  totalPrice  Float
+
+  invoice Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id])
+
+  @@index([invoiceId])
+}
+
+model InvoiceSale {
+  id        String @id @default(cuid())
+  invoiceId String
+  saleId    String
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  sale    Sale    @relation(fields: [saleId], references: [id])
+
+  @@unique([invoiceId, saleId])
+  @@index([saleId])
+}
+
+// ─── Quote ─────────────────────────────────────────────────
+model Quote {
+  id          String    @id @default(cuid())
+  tenantId    String
+  customerId  String?
+  quoteNumber String    @unique
+  quoteDate   DateTime  @default(now())
+  expiryDate  DateTime?
+  status      String    @default("draft") // draft, sent, accepted, rejected
+  subtotal    Float     @default(0)
+  tax         Float     @default(0)
+  total       Float     @default(0)
+  notes       String?
+  terms       String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  tenant   Tenant      @relation(fields: [tenantId], references: [id])
+  customer Customer?   @relation(fields: [customerId], references: [id])
+  items    QuoteItem[]
+
+  @@index([tenantId])
+  @@index([customerId])
+}
+
+model QuoteItem {
+  id          String  @id @default(cuid())
+  quoteId     String
+  productId   String?
+  productName String
+  quantity    Int
+  unitPrice   Float
+  totalPrice  Float
+
+  quote   Quote    @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  product Product? @relation(fields: [productId], references: [id])
+
+  @@index([quoteId])
+}
+
+// ─── Restaurant Table ─────────────────────────────────────
+model RestaurantTable {
+  id              String    @id @default(cuid())
+  tenantId        String
+  outletId        String?
+  floorId         String?
+  sectionId       String?
+  name            String
+  seats           Int       @default(4)
+  status          String    @default("available")
+  assignedWaiter  String?
+  qrHash          String?   @unique
+  mergedIntoId    String?
+  occupiedAt      DateTime?
+  posX            Float     @default(0)
+  posY            Float     @default(0)
+  shape           String    @default("rect") // rect | circle | square | booth | counter | outdoor
+  width           Float     @default(120)
+  height          Float     @default(72)
+  minSpend        Float?
+  mergeGroup      String?
+  notes           String?
+  defaultWaiterId String?
+  cleanerName     String?
+  createdAt       DateTime  @default(now())
+
+  tenant     Tenant           @relation(fields: [tenantId], references: [id])
+  floor      RestaurantFloor? @relation(fields: [floorId], references: [id])
+  section    TableSection?    @relation(fields: [sectionId], references: [id])
+  qrOrders   QrOrder[]
+  sales      Sale[]
+  activities TableActivity[]
+
+  @@index([tenantId])
+  @@index([floorId])
+}
+
+model TableActivity {
+  id          String    @id @default(cuid())
+  tenantId    String
+  tableId     String
+  type        String
+  message     String
+  waiterName  String?
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  table RestaurantTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@index([tableId])
+  @@index([tenantId])
+}
+
+model TableSection {
+  id        String   @id @default(cuid())
+  tenantId  String
+  outletId  String?
+  floorId   String?
+  name      String
+  color     String   @default("#6366f1")
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  tenant Tenant            @relation(fields: [tenantId], references: [id])
+  floor  RestaurantFloor?  @relation(fields: [floorId], references: [id])
+  tables RestaurantTable[]
+
+  @@index([tenantId])
+  @@index([floorId])
+}
+
+// ─── Restaurant Floor ─────────────────────────────────────
+model RestaurantFloor {
+  id        String   @id @default(cuid())
+  tenantId  String
+  outletId  String?
+  name      String
+  sortOrder Int      @default(0)
+  width     Float    @default(1200)
+  height    Float    @default(800)
+  createdAt DateTime @default(now())
+
+  tenant   Tenant            @relation(fields: [tenantId], references: [id])
+  tables   RestaurantTable[]
+  sections TableSection[]
+  objects  FloorObject[]
+
+  @@index([tenantId])
+}
+
+// ─── Floor Object (design shapes on the plan) ─────────────
+model FloorObject {
+  id        String   @id @default(cuid())
+  tenantId  String
+  floorId   String
+  type      String // wall | kitchen | bar | cashier | entrance | waiting | partition | other
+  label     String?
+  color     String?
+  x         Float    @default(0)
+  y         Float    @default(0)
+  width     Float    @default(120)
+  height    Float    @default(40)
+  rotation  Int      @default(0)
+  createdAt DateTime @default(now())
+
+  tenant Tenant          @relation(fields: [tenantId], references: [id])
+  floor  RestaurantFloor @relation(fields: [floorId], references: [id], onDelete: Cascade)
+
+  @@index([floorId])
+  @@index([tenantId])
+}
+
+// ─── StockMovement ────────────────────────────────────────
+model StockMovement {
+  id            String   @id @default(cuid())
+  tenantId      String
+  outletId      String?
+  productId     String
+  type          String // sale, refund, void, purchase_receipt, purchase_return, transfer, adjustment, wastage, count_adjustment
+  quantity      Int
+  beforeQty     Int      @default(0)
+  afterQty      Int      @default(0)
+  referenceType String? // sale, refund, purchase_order, stock_count, transfer, adjustment
+  referenceId   String?
+  performedBy   String?
+  product       Product? @relation(fields: [productId], references: [id])
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([productId])
+  @@index([referenceType])
+  @@index([productId, createdAt])
+  @@index([tenantId, type])
+}
+
+// ─── StockTransfer ────────────────────────────────────────
+model StockTransfer {
+  id             String   @id @default(cuid())
+  tenantId       String
+  transferNumber String?
+  sourceOutletId String?
+  destOutletId   String?
+  productId      String?
+  quantity       Int?
+  status         String   @default("pending") // pending, accepted, rejected, cancelled
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id])
+  product Product? @relation(fields: [productId], references: [id])
+  source  Outlet?  @relation("sourceTransfers", fields: [sourceOutletId], references: [id])
+  dest    Outlet?  @relation("destTransfers", fields: [destOutletId], references: [id])
+  items   StockTransferItem[]
+
+  @@index([tenantId])
+  @@index([status])
+}
+
+// ─── StockTransferItem (multi-product transfer line) ─────
+model StockTransferItem {
+  id         String @id @default(cuid())
+  transferId String
+  productId  String
+  quantity   Int
+
+  transfer StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  product  Product?      @relation(fields: [productId], references: [id])
+
+  @@index([transferId])
+}
+
+// ─── OutletStockRequest (Inter-Outlet Request Workflow) ───
+model OutletStockRequest {
+  id                 String    @id @default(cuid())
+  tenantId           String
+  requestNumber      String    @unique
+  requestingOutletId String
+  supplyingOutletId  String
+  status             String    @default("draft") // draft, submitted, approved, rejected, fulfilled, cancelled
+  notes              String?
+  requestedById      String?
+  approvedById       String?
+  approvedAt         DateTime?
+  rejectedAt         DateTime?
+  fulfilledAt        DateTime?
+  transferId         String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  tenant           Tenant @relation(fields: [tenantId], references: [id])
+  requestingOutlet Outlet @relation("requestingRequests", fields: [requestingOutletId], references: [id])
+  supplyingOutlet  Outlet @relation("supplyingRequests", fields: [supplyingOutletId], references: [id])
+  items            OutletStockRequestItem[]
+
+  @@index([tenantId])
+  @@index([status])
+  @@index([requestingOutletId])
+  @@index([supplyingOutletId])
+}
+
+// ─── OutletStockRequestItem (request line item) ───────────
+model OutletStockRequestItem {
+  id        String @id @default(cuid())
+  requestId String
+  productId String
+  quantity  Int
+
+  request OutletStockRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  product Product?           @relation(fields: [productId], references: [id])
+
+  @@index([requestId])
+}
+
+// ─── StockBatch ───────────────────────────────────────────
+model StockBatch {
+  id          String    @id @default(cuid())
+  tenantId    String
+  outletId    String?
+  productId   String
+  batchNumber String
+  quantity    Int       @default(0)
+  costPrice   Float?
+  expiryDate  DateTime?
+  receivedAt  DateTime  @default(now())
+  notes       String?
+
+  tenant  Tenant   @relation(fields: [tenantId], references: [id])
+  product Product? @relation(fields: [productId], references: [id])
+
+  @@index([tenantId])
+  @@index([productId])
+  @@index([outletId])
+}
+
+// ─── StockCount ───────────────────────────────────────────
+model StockCount {
+  id          String    @id @default(cuid())
+  tenantId    String
+  outletId    String?
+  status      String    @default("draft") // draft, in_progress, completed, cancelled
+  notes       String?
+  countedBy   String?
+  createdAt   DateTime  @default(now())
+  completedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  tenant Tenant?          @relation(fields: [tenantId], references: [id])
+  outlet Outlet?          @relation(fields: [outletId], references: [id])
+  items  StockCountItem[]
+
+  @@index([tenantId])
+  @@index([status])
+}
+
+model StockCountItem {
+  id           String  @id @default(cuid())
+  stockCountId String
+  productId    String
+  expectedQty  Int     @default(0)
+  countedQty   Int     @default(0)
+  variance     Int     @default(0)
+  notes        String?
+
+  stockCount StockCount @relation(fields: [stockCountId], references: [id], onDelete: Cascade)
+  product    Product?   @relation(fields: [productId], references: [id])
+
+  @@index([stockCountId])
+}
+
+// ─── Reservation ──────────────────────────────────────────
+model Reservation {
+  id            String   @id @default(cuid())
+  tenantId      String
+  outletId      String?
+  tableId       String?
+  customerName  String
+  customerPhone String?
+  guestCount    Int      @default(2)
+  date          DateTime
+  time          String // e.g. "19:00"
+  status        String   @default("confirmed")
+  note          String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([tenantId])
+  @@index([date])
+}
+
+// ─── Waitlist Entry ────────────────────────────────────────
+model WaitlistEntry {
+  id               String    @id @default(cuid())
+  tenantId         String
+  outletId         String?
+  partyName        String
+  partySize        Int       @default(2)
+  phone            String?
+  status           String    @default("waiting") // waiting | seated | cancelled | no_show
+  estimatedWaitMin Int? // predicted minutes from turnover
+  seatedAt         DateTime?
+  tableId          String?
+  note             String?
+  createdAt        DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@index([status])
+  @@index([createdAt])
+}
+
+// ─── KitchenStation ────────────────────────────────────────
+model KitchenStation {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  color     String   @default("#6366f1")
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant   Tenant         @relation(fields: [tenantId], references: [id])
+  products Product[]
+  orders   KitchenOrder[]
+
+  @@index([tenantId])
+}
+
+// ─── KitchenOrder ─────────────────────────────────────────
+model KitchenOrder {
+  id                   String    @id @default(cuid())
+  tenantId             String
+  outletId             String?
+  saleId               String?
+  stationId            String?
+  tableName            String?
+  items                String // JSON array of { name, qty, modifiers, status }
+  status               String    @default("new")
+  priority             String    @default("normal")
+  estimatedPrepMinutes Int?
+  startedAt            DateTime?
+  completedAt          DateTime?
+  assignedTo           String?
+  note                 String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  tenant  Tenant          @relation(fields: [tenantId], references: [id])
+  station KitchenStation? @relation(fields: [stationId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([status])
+  @@index([stationId])
+}
+
+// ─── Supplier ───────────────────────────────────────────────
+model Supplier {
+  id            String   @id @default(cuid())
+  tenantId      String
+  name          String
+  phone         String?
+  email         String?
+  address       String?
+  boatName      String?
+  island        String?
+  islandCode    String?
+  contactNumber String?
+  gstTin        String?
+  notes         String?
+  rating        Int? // 1-5 manual rating by management
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  tenant           Tenant            @relation(fields: [tenantId], references: [id])
+  purchaseOrders   PurchaseOrder[]
+  purchaseRequests PurchaseRequest[]
+  preferredBy      Product[] // products that have this as preferredSupplier
+  supplierReturns  SupplierReturn[]
+  creditNotes       SupplierCreditNote[]
+  portalUsers       SupplierUser[]
+  deliveries        SupplierDelivery[]
+  invoices          SupplierInvoice[]
+  rfqSuppliers      RFQSupplier[]
+
+  @@index([tenantId])
+}
+
+// ─── Supplier Portal ────────────────────────────────────────
+model SupplierUser {
+  id         String   @id @default(cuid())
+  supplierId String
+  email      String   @unique
+  password   String
+  isActive   Boolean  @default(true)
+  resetToken String?
+  resetTokenExpires DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@index([supplierId])
+}
+
+model SupplierDelivery {
+  id              String    @id @default(cuid())
+  tenantId        String
+  supplierId      String
+  purchaseOrderId String
+  status          String    @default("confirmed") // confirmed, shipped, delivered
+  deliveryDate    DateTime? // expected delivery date entered by the supplier
+  note            String?
+  attachmentUrl   String? // uploaded delivery note
+  shippedAt       DateTime?
+  deliveredAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id])
+  supplier      Supplier      @relation(fields: [supplierId], references: [id])
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+
+  @@index([tenantId])
+  @@index([supplierId])
+  @@index([purchaseOrderId])
+  @@index([status])
+}
+
+model SupplierInvoice {
+  id              String    @id @default(cuid())
+  tenantId        String
+  supplierId      String
+  purchaseOrderId String
+  invoiceNumber   String
+  invoiceDate     DateTime?
+  amount          Float     @default(0)
+  fileUrl         String? // uploaded invoice PDF
+  status          String    @default("submitted") // submitted, approved, paid
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id])
+  supplier      Supplier      @relation(fields: [supplierId], references: [id])
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+
+  @@index([tenantId])
+  @@index([supplierId])
+  @@index([purchaseOrderId])
+  @@index([status])
+}
+
+model SupplierMessage {
+  id              String   @id @default(cuid())
+  tenantId        String
+  purchaseOrderId String
+  senderRole      String   @default("supplier") // buyer, supplier
+  senderName      String
+  body            String
+  createdAt       DateTime @default(now())
+
+  tenant        Tenant                      @relation(fields: [tenantId], references: [id])
+  purchaseOrder PurchaseOrder               @relation(fields: [purchaseOrderId], references: [id])
+  attachments   SupplierMessageAttachment[]
+
+  @@index([tenantId])
+  @@index([purchaseOrderId])
+}
+
+model SupplierMessageAttachment {
+  id        String   @id @default(cuid())
+  messageId String
+  filename  String
+  fileUrl   String
+  createdAt DateTime @default(now())
+
+  message SupplierMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+}
+
+// ─── RFQ & Quote Comparison ────────────────────────────────
+model RequestForQuote {
+  id          String   @id @default(cuid())
+  tenantId    String
+  outletId    String?
+  rfqNumber   String   @unique
+  title       String
+  description String?
+  status      String   @default("draft") // draft, sent, responded, closed, awarded, cancelled
+  round       Int      @default(1)
+  parentId    String?
+  dueDate     DateTime?
+  notes       String?
+  createdBy   String?
+  sentAt      DateTime?
+  awardedSupplierId String?
+  awardedAt   DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id])
+  outlet   Outlet?      @relation(fields: [outletId], references: [id])
+  parent   RequestForQuote? @relation("RfqRound", fields: [parentId], references: [id])
+  children RequestForQuote[] @relation("RfqRound")
+  items    RfqItem[]
+  suppliers RFQSupplier[]
+  purchaseOrders PurchaseOrder[]
+  quotes  SupplierQuote[]
+
+  @@index([tenantId])
+  @@index([outletId])
+  @@index([status])
+  @@index([parentId])
+}
+
+model RfqItem {
+  id         String  @id @default(cuid())
+  rfqId      String
+  productId  String
+  quantity   Int
+  budgetCost Float? // reference/budget unit cost, optional
+  notes      String?
+
+  rfq     RequestForQuote @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id])
+
+  @@index([rfqId])
+  @@index([productId])
+}
+
+model RFQSupplier {
+  id          String   @id @default(cuid())
+  rfqId       String
+  supplierId  String
+  status      String   @default("invited") // invited, accepted, declined, quoted
+  acceptedAt  DateTime?
+  respondedAt DateTime?
+  createdAt   DateTime @default(now())
+
+  rfq      RequestForQuote @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  supplier Supplier        @relation(fields: [supplierId], references: [id])
+  quote    SupplierQuote?
+
+  @@unique([rfqId, supplierId])
+  @@index([rfqId])
+  @@index([supplierId])
+}
+
+model SupplierQuote {
+  id           String    @id @default(cuid())
+  rfqSupplierId String   @unique
+  rfqId        String
+  round        Int       @default(1)
+  status       String    @default("submitted") // submitted, revised
+  notes        String?
+  alternatives String? // proposed alternative products / substitutions
+  leadTimeDays Int?
+  totalAmount  Float     @default(0)
+  submittedAt  DateTime?
+  revisedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  rfqSupplier RFQSupplier         @relation(fields: [rfqSupplierId], references: [id], onDelete: Cascade)
+  rfq         RequestForQuote     @relation(fields: [rfqId], references: [id])
+  items       SupplierQuoteItem[]
+
+  @@index([rfqId])
+}
+
+model SupplierQuoteItem {
+  id        String  @id @default(cuid())
+  quoteId   String
+  productId String
+  quantity  Int
+  unitCost  Float
+  totalCost Float
+  leadTimeDays Int?
+
+  quote   SupplierQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  product Product       @relation(fields: [productId], references: [id])
+
+  @@index([quoteId])
+  @@index([productId])
+}
+
+// ─── PurchaseOrder ──────────────────────────────────────────
+model PurchaseOrder {
+  id         String   @id @default(cuid())
+  tenantId   String
+  outletId   String?
+  poNumber   String   @unique
+  supplierId String
+  status     String   @default("draft") // draft, pending_approval, approved, sent, acknowledged, accepted, partially_confirmed, rejected, partial, received, cancelled
+  subtotal   Float    @default(0)
+  tax        Float    @default(0)
+  total      Float    @default(0)
+  notes      String?
+  approvedBy String?
+  approvedAt DateTime?
+  sentAt     DateTime?
+  acknowledgedAt DateTime?
+  acceptedAt DateTime?
+  rejectedAt DateTime?
+  rejectionReason String?
+  rfqId      String?
+  paymentStatus String?  @default("unpaid") // unpaid, partial, paid
+  paidAmount  Float      @default(0)
+  paymentMethod String?
+  paymentReference String?
+  paidAt      DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant           Tenant              @relation(fields: [tenantId], references: [id])
+  outlet           Outlet?             @relation(fields: [outletId], references: [id])
+  supplier         Supplier            @relation(fields: [supplierId], references: [id])
+  rfq              RequestForQuote?    @relation(fields: [rfqId], references: [id])
+  items            PurchaseOrderItem[]
+  receipts         GoodsReceipt[]
+  purchaseRequests PurchaseRequest[]
+  supplierReturns  SupplierReturn[]
+  creditApplications SupplierCreditApplication[]
+  deliveries       SupplierDelivery[]
+  invoices         SupplierInvoice[]
+  messages         SupplierMessage[]
+
+  @@index([tenantId])
+  @@index([outletId])
+  @@index([supplierId])
+  @@index([status])
+  @@index([rfqId])
+  @@index([tenantId, status])
+  @@index([tenantId, createdAt])
+}
+
+model PurchaseOrderItem {
+  id               String @id @default(cuid())
+  purchaseOrderId  String
+  productId        String
+  quantity         Int
+  unitCost         Float
+  totalCost        Float
+  receivedQuantity Int    @default(0)
+  returnedQuantity Int    @default(0)
+
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  product       Product       @relation(fields: [productId], references: [id])
+
+  receiptItems GoodsReceiptItem[]
+  supplierReturnItems SupplierReturnItem[]
+
+  @@index([purchaseOrderId])
+  @@index([productId])
+}
+
+// ─── PurchaseRequest ───────────────────────────────────────
+model PurchaseRequest {
+  id         String  @id @default(cuid())
+  tenantId   String
+  prNumber   String  @unique
+  supplierId String?
+  status     String  @default("draft") // draft | sent_to_supplier | converted_to_po | cancelled
+
+  deliveryAddress     String?
+  boatName            String?
+  island              String?
+  islandCode          String?
+  contactNumber       String?
+  packageLabel        String?
+  packageInstructions String? // JSON array: ["FRAGILE","KEEP DRY"]
+
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant         Tenant                @relation(fields: [tenantId], references: [id])
+  supplier       Supplier?             @relation(fields: [supplierId], references: [id])
+  items          PurchaseRequestItem[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([tenantId])
+  @@index([status])
+}
+
+model PurchaseRequestItem {
+  id                String  @id @default(cuid())
+  purchaseRequestId String
+  productId         String
+  productName       String
+  currentStock      Int     @default(0)
+  reorderLevel      Int?
+  targetStock       Int?
+  suggestedQty      Int     @default(1)
+  orderedQty        Int?
+  lastSupplierId    String?
+
+  purchaseRequest PurchaseRequest @relation(fields: [purchaseRequestId], references: [id], onDelete: Cascade)
+  product         Product         @relation(fields: [productId], references: [id])
+
+  @@index([purchaseRequestId])
+  @@index([productId])
+}
+
+// ─── GoodsReceipt ───────────────────────────────────────────
+model GoodsReceipt {
+  id                   String    @id @default(cuid())
+  tenantId             String
+  outletId             String?
+  receiptNumber        String    @unique
+  purchaseOrderId      String?
+  notes                String?
+  invoiceNumber        String?
+  invoiceDate          DateTime?
+  subtotalExclGst      Float     @default(0)
+  gstAmount            Float     @default(0)
+  freightCost          Float     @default(0)
+  unitPriceIncludesTax Boolean   @default(false)
+  allocateCosts        Boolean   @default(false)
+  createdAt            DateTime  @default(now())
+
+  tenant        Tenant             @relation(fields: [tenantId], references: [id])
+  outlet        Outlet?            @relation(fields: [outletId], references: [id])
+  purchaseOrder PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id])
+  items         GoodsReceiptItem[]
+
+  @@index([tenantId])
+  @@index([outletId])
+  @@index([purchaseOrderId])
+}
+
+// ─── GoodsReceiptItem ───────────────────────────────────────
+model GoodsReceiptItem {
+  id                  String  @id @default(cuid())
+  goodsReceiptId      String
+  purchaseOrderItemId String?
+  productId           String
+  quantityReceived    Int
+  unitCost            Float
+
+  goodsReceipt      GoodsReceipt       @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
+  purchaseOrderItem PurchaseOrderItem? @relation(fields: [purchaseOrderItemId], references: [id])
+  product           Product            @relation(fields: [productId], references: [id])
+
+  @@index([goodsReceiptId])
+  @@index([purchaseOrderItemId])
+  @@index([productId])
+}
+
+// ─── SupplierReturn ──────────────────────────────────────────
+model SupplierReturn {
+  id               String   @id @default(cuid())
+  tenantId         String
+  outletId         String?
+  purchaseOrderId  String
+  supplierId       String?
+  returnNumber     String   @unique
+  reason           String
+  subtotal         Float    @default(0)
+  createdAt        DateTime @default(now())
+
+  tenant        Tenant               @relation(fields: [tenantId], references: [id])
+  outlet        Outlet?              @relation(fields: [outletId], references: [id])
+  purchaseOrder PurchaseOrder         @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  supplier      Supplier?            @relation(fields: [supplierId], references: [id])
+  items         SupplierReturnItem[]
+  creditNotes   SupplierCreditNote[]
+
+  @@index([tenantId])
+  @@index([outletId])
+  @@index([purchaseOrderId])
+  @@index([supplierId])
+}
+
+model SupplierReturnItem {
+  id                String         @id @default(cuid())
+  supplierReturnId  String
+  purchaseOrderItemId String
+  productId         String
+  quantity          Int
+  unitCost          Float
+  totalCost         Float
+
+  supplierReturn   SupplierReturn     @relation(fields: [supplierReturnId], references: [id], onDelete: Cascade)
+  purchaseOrderItem PurchaseOrderItem @relation(fields: [purchaseOrderItemId], references: [id])
+  product          Product            @relation(fields: [productId], references: [id])
+
+  @@index([supplierReturnId])
+  @@index([purchaseOrderItemId])
+  @@index([productId])
+}
+
+// ─── SupplierCreditNote ──────────────────────────────────────
+model SupplierCreditNote {
+  id               String   @id @default(cuid())
+  tenantId         String
+  outletId         String?
+  creditNoteNumber String   @unique
+  supplierId       String
+  supplierReturnId String?
+  amount           Float    @default(0)
+  issuedDate       DateTime @default(now())
+  status           String   @default("pending") // pending, applied, expired
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  tenant        Tenant                      @relation(fields: [tenantId], references: [id])
+  outlet        Outlet?                     @relation(fields: [outletId], references: [id])
+  supplier      Supplier                    @relation(fields: [supplierId], references: [id])
+  supplierReturn SupplierReturn?            @relation(fields: [supplierReturnId], references: [id])
+  applications  SupplierCreditApplication[]
+
+  @@index([tenantId])
+  @@index([outletId])
+  @@index([supplierId])
+  @@index([supplierReturnId])
+}
+
+model SupplierCreditApplication {
+  id              String   @id @default(cuid())
+  tenantId        String
+  creditNoteId    String
+  purchaseOrderId String
+  amountApplied   Float    @default(0)
+  createdAt       DateTime @default(now())
+
+  tenant        Tenant            @relation(fields: [tenantId], references: [id])
+  creditNote    SupplierCreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
+  purchaseOrder PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id])
+
+  @@index([tenantId])
+  @@index([creditNoteId])
+  @@index([purchaseOrderId])
+}
+
+// ─── Ingredient ─────────────────────────────────────────────
+model Ingredient {
+  id                String   @id @default(cuid())
+  tenantId          String
+  name              String
+  sku               String?
+  unit              String   @default("pcs") // pcs, g, kg, ml, l
+  costPrice         Float    @default(0)
+  stock             Float    @default(0)
+  lowStockThreshold Float?
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  tenant            Tenant              @relation(fields: [tenantId], references: [id])
+  recipeItems       RecipeItem[]
+  productionRunItems ProductionRunItem[]
+
+  @@index([tenantId])
+}
+
+// ─── Loyalty Tier ───────────────────────────────────────────
+model LoyaltyTier {
+  id         String   @id @default(cuid())
+  tenantId   String
+  name       String
+  minSpend   Float    @default(0)
+  minPoints  Int      @default(0)
+  discount   Float    @default(0)
+  multiplier Float    @default(1)
+  redeemRate Int      @default(10)
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant    Tenant     @relation(fields: [tenantId], references: [id])
+  customers Customer[]
+
+  @@index([tenantId])
+}
+
+// ─── Loyalty Transaction ────────────────────────────────────
+model LoyaltyTransaction {
+  id           String   @id @default(cuid())
+  tenantId     String
+  customerId   String
+  type         String // earn, redeem
+  points       Int
+  balanceAfter Int
+  saleId       String?
+  description  String?
+  createdAt    DateTime @default(now())
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id])
+  sale     Sale?    @relation(fields: [saleId], references: [id])
+
+  @@index([tenantId])
+  @@index([customerId])
+  @@index([createdAt])
+}
+
+model LoyaltyTierHistory {
+  id            String   @id @default(cuid())
+  tenantId      String
+  customerId    String
+  fromTierId    String?
+  toTierId      String?
+  fromTierName  String?
+  toTierName    String?
+  reason        String? // spend_auto, manual, initial
+  createdAt     DateTime @default(now())
+
+  tenant   Tenant   @relation(fields: [tenantId], references: [id])
+  customer Customer @relation(fields: [customerId], references: [id])
+
+  @@index([tenantId])
+  @@index([customerId])
+  @@index([createdAt])
+}
+
+model RecipeItem {
+  id           String @id @default(cuid())
+  productId    String
+  ingredientId String
+  quantity     Float  @default(1)
+
+  product    Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id])
+
+  @@unique([productId, ingredientId])
+  @@index([productId])
+  @@index([ingredientId])
+}
+
+// ─── ProductionRun ────────────────────────────────────────
+model ProductionRun {
+  id         String   @id @default(cuid())
+  tenantId   String
+  outletId   String?
+  productId  String
+  batchRef   String?
+  quantity   Int
+  status     String   @default("completed") // completed | cancelled
+  notes      String?
+  createdBy  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  tenant  Tenant  @relation(fields: [tenantId], references: [id])
+  product Product @relation(fields: [productId], references: [id])
+  items   ProductionRunItem[]
+
+  @@index([tenantId])
+  @@index([productId])
+  @@index([status])
+}
+
+model ProductionRunItem {
+  id              String  @id @default(cuid())
+  productionRunId String
+  tenantId        String
+  ingredientId    String
+  ingredientName  String
+  unit            String  @default("pcs")
+  requiredQty     Float
+  stockBefore     Float
+  stockAfter      Float
+  costPrice       Float   @default(0)
+
+  productionRun ProductionRun @relation(fields: [productionRunId], references: [id], onDelete: Cascade)
+  ingredient    Ingredient    @relation(fields: [ingredientId], references: [id])
+
+  @@index([productionRunId])
+  @@index([tenantId])
+  @@index([ingredientId])
+}
+
+// ─── Account (Chart of Accounts) ────────────────────────────
+model Account {
+  id        String   @id @default(cuid())
+  tenantId  String
+  code      String
+  name      String
+  type      String // asset, liability, equity, income, expense
+  parentId  String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant   Tenant        @relation(fields: [tenantId], references: [id])
+  parent   Account?      @relation("AccountHierarchy", fields: [parentId], references: [id])
+  children Account[]     @relation("AccountHierarchy")
+  lines    JournalLine[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId])
+}
+
+// ─── Journal Entry ───────────────────────────────────────────
+model JournalEntry {
+  id          String   @id @default(cuid())
+  tenantId    String
+  date        DateTime @default(now())
+  description String
+  reference   String? // e.g. "SALE-001"
+  approved    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id])
+  lines  JournalLine[]
+
+  @@index([tenantId])
+  @@index([date])
+}
+
+// ─── Journal Line ────────────────────────────────────────────
+model JournalLine {
+  id             String  @id @default(cuid())
+  journalEntryId String
+  accountId      String
+  description    String?
+  debit          Float   @default(0)
+  credit         Float   @default(0)
+
+  journalEntry JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  account      Account      @relation(fields: [accountId], references: [id])
+
+  @@index([journalEntryId])
+  @@index([accountId])
+}
+
+// ─── Tenant Settings ────────────────────────────────────────
+model TenantSettings {
+  id                   String  @id @default(cuid())
+  tenantId             String  @unique
+  businessMode         String  @default("retail")
+  currency             String  @default("MVR")
+  defaultTaxRate       Float   @default(0)
+  timezone             String  @default("Indian/Maldives")
+  defaultPaymentMethod String  @default("cash")
+  receiptHeader        String  @default("")
+  receiptFooter        String  @default("Thank you for your business!")
+  receiptShowPrices    Boolean @default(true)
+  receiptPaperSize     String  @default("80mm")
+  receiptColor         String  @default("#6366f1")
+  businessName         String  @default("")
+  receiptLogo          String? @default("")
+  businessAddress      String  @default("")
+  businessPhone        String  @default("")
+  businessEmail        String  @default("")
+  businessRegNo        String  @default("")
+  denominations        String? // JSON: [1000,500,100,50,20,10,5,2,1,0.50,0.25]
+
+  // Payments tab
+  enabledPaymentMethods String? // JSON: ["cash","card","bank_transfer","credit","mobile"]
+
+  // Modules tab
+  enabledModules String? // JSON: ["POS","Inventory","Kitchen","Reservations","Accounting","Loyalty","Purchasing"]
+
+  // POS tab
+  taxCalculationMode String  @default("per_transaction") // per_item | per_transaction
+  maxDiscountPercent Float   @default(100)
+  roundingMode       String  @default("none") // none | nearest_005 | nearest_01 | nearest_05
+  requireCustomer    Boolean @default(false)
+  quickCashAmounts   String? // JSON: [100,200,500,1000,2000,5000]
+
+  // POS tab extras (frontend form fields)
+  defaultPrinter       String @default("")
+  taxName              String @default("GST")
+  gstRate              Float  @default(0)
+  gstRegNo             String @default("")
+  reservationBufferMin Int    @default(30)
+  noShowGraceMin       Int    @default(30)
+  defaultGuestCount    Int    @default(2)
+
+  // Taxes tab
+  taxInclusivePricing Boolean @default(false)
+
+  // Restaurant
+  defaultPrepMinutes Int     @default(15)
+  autoRouteToStation Boolean @default(true)
+
+  // Documents (Invoices & Quotes)
+  invoicePrefix              String  @default("INV-")
+  invoiceNextNumber          Int     @default(1)
+  quotePrefix                String  @default("QTE-")
+  quoteNextNumber            Int     @default(1)
+  defaultTerms               String  @default("")
+  publicNotes                String  @default("")
+  documentShowLogo           Boolean @default(true)
+  documentShowWatermark      Boolean @default(true)
+  documentShowAmountWords    Boolean @default(true)
+  documentShowQR             Boolean @default(true)
+  documentShowTaxBreakdown   Boolean @default(true)
+  documentFooter             String  @default("")
+  expenseBudgets             String? // JSON: {"rent":5000,"utilities":2000}
+  salesTargets               String? // JSON: {"daily":5000,"monthly":150000}
+  displayToken               String? @unique
+  displayEnabled             Boolean @default(false)
+  expiryAlertDays            Int     @default(30)
+  assetPrefix                String  @default("AST")
+  assetNextNumber            Int     @default(1)
+  lowValueThreshold          Float   @default(5000)
+  defaultDeprFrequency       String  @default("monthly")
+  prPrefix                   String  @default("PR")
+  prNextNumber               Int     @default(1)
+  autoCreatePR               Boolean @default(true)
+  defaultPackageLabel        String?
+  defaultPackageInstructions String?
+  poRequireApproval          Boolean @default(false)
+  poApprovalThreshold        Float   @default(0)
+  rolePermissions            String? // JSON: {"manager":["can_refund","can_void",...]}
+  smtpHost                   String?
+  smtpPort                   Int?
+  smtpUser                   String?
+  smtpPass                   String?
+  smtpFrom                   String?
+  mailProvider               String? // mailgun | smtp
+  mailgunDomain              String?
+  mailgunApiKey              String?
+  mailgunFrom                String?
+
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+}
+
+// ─── Notifications ──────────────────────────────────────────
+model Notification {
+  id        String   @id @default(cuid())
+  tenantId  String
+  type      String // low_stock, payment_pending, kitchen_delay, etc.
+  title     String
+  message   String?
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@index([tenantId, isRead])
+}
+
+// ─── Register Session ───────────────────────────────────────
+model RegisterSession {
+  id                   String    @id @default(cuid())
+  tenantId             String
+  outletId             String?
+  userId               String?
+  isOpen               Boolean   @default(false)
+  openingCash          Float     @default(0)
+  openingDenominations String? // JSON: {"1000":2,"500":5,...}
+  currentCash          Float     @default(0)
+  closingCash          Float?
+  closingDenominations String? // JSON: same structure
+  expectedCash         Float?
+  variance             Float?
+  closedBy             String?
+  notes                String?
+  openedAt             DateTime  @default(now())
+  closedAt             DateTime?
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id])
+  events CashEvent[]
+  sales  Sale[]
+
+  @@index([tenantId])
+}
+
+model CashEvent {
+  id        String   @id @default(cuid())
+  sessionId String
+  tenantId  String
+  type      String // drop, pickup, petty_cash, no_sale
+  amount    Float
+  reason    String?
+  createdBy String?
+  createdAt DateTime @default(now())
+
+  session RegisterSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@index([tenantId])
+}
+
+// ─── QR Orders ─────────────────────────────────────────────
+model QrOrder {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tableId   String?
+  tableName String?
+  items     Json
+  total     Float
+  status    String   @default("pending")
+  note      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant           @relation(fields: [tenantId], references: [id])
+  table  RestaurantTable? @relation(fields: [tableId], references: [id])
+
+  @@index([tenantId])
+  @@index([status])
+}
+
+// ─── Delivery Orders ───────────────────────────────────────
+// ─── DeliveryOrder ────────────────────────────────────────
+model Driver {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  phone     String?
+  vehicle   String?
+  license   String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id])
+  deliveryOrders DeliveryOrder[]
+
+  @@index([tenantId])
+}
+
+model DeliveryOrder {
+  id                String    @id @default(cuid())
+  tenantId          String
+  deliveryNumber    String?   @unique
+  customerId        String?
+  saleId            String?
+  customerName      String
+  contactPerson     String?
+  phone             String
+  address           String
+  items             Json
+  total             Float
+  deliveryFee       Float     @default(0)
+  status            String    @default("pending") // pending, assigned, picked_up, out_for_delivery, delivered, failed, cancelled, returned
+  note              String?
+  driverId          String?
+  assignedAt        DateTime?
+  pickedUpAt        DateTime?
+  outForDeliveryAt  DateTime?
+  deliveredAt       DateTime?
+  failedAt          DateTime?
+  cancelledAt       DateTime?
+  returnedAt        DateTime?
+  receiverName      String?
+  signature         String? // data URL / image path
+  photo             String? // data URL / image path
+  gpsLat            Float?
+  gpsLng            Float?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  tenant   Tenant    @relation(fields: [tenantId], references: [id])
+  customer Customer? @relation(fields: [customerId], references: [id])
+  sale     Sale?     @relation(fields: [saleId], references: [id])
+  driver   Driver?   @relation(fields: [driverId], references: [id])
+
+  @@index([tenantId])
+  @@index([status])
+  @@index([driverId])
+  @@index([createdAt])
+}
+
+// ─── Waiter ────────────────────────────────────────────────
+model Waiter {
+  id        String   @id @default(cuid())
+  tenantId  String
+  name      String
+  email     String
+  phone     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  sales Sale[]
+
+  @@index([tenantId])
+}
+
+// ─── AuditLog ───────────────────────────────────────────────
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@index([entity])
+  @@index([action])
+  @@index([createdAt])
+}
+
+// ─── PlatformAuditLog ─────────────────────────────────────
+model PlatformAuditLog {
+  id         String   @id @default(cuid())
+  adminId    String?
+  adminName  String?
+  action     String
+  targetId   String?
+  targetName String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([action])
+  @@index([createdAt])
+  @@index([adminId])
+}
+
+// ─── EmailTemplate (per-tenant branding overrides) ────────
+model EmailTemplate {
+  id        String   @id @default(cuid())
+  tenantId  String
+  key       String // welcome, trial-expiring, subscription-approved, ...
+  subject   String
+  htmlBody  String
+  updatedAt DateTime @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@unique([tenantId, key])
+  @@index([tenantId])
+}
+
+// ─── BackupJob (system backup & restore-validation metadata) ───
+model BackupJob {
+  id               String    @id @default(cuid())
+  tenantId         String
+  filename         String
+  sizeBytes        Int       @default(0)
+  status           String    @default("completed") // completed, failed
+  validationStatus String?   // passed, failed
+  validationAt     DateTime?
+  notes            String?
+  snapshot         Json?
+  createdAt        DateTime  @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+
+  @@index([tenantId])
+  @@index([createdAt])
+}
