@@ -15,7 +15,11 @@ export class MasterProductsController {
       where.OR = [
         { name: { contains: search, mode: "insensitive" } },
         { barcode: { contains: search } },
+        { sku: { contains: search, mode: "insensitive" } },
         { brand: { contains: search, mode: "insensitive" } },
+        { category: { contains: search, mode: "insensitive" } },
+        { unit: { contains: search, mode: "insensitive" } },
+        { tags: { contains: search, mode: "insensitive" } },
       ];
     }
     const [data, total] = await Promise.all([

@@ -1,0 +1,5 @@
+Barcode,Name,SKU,Brand,Category,Unit,Type,Description,ImageURL,TaxRate,SellingPrice,CostPrice,Taxable,TrackStock,ReorderLevel,TargetStock,MinimumOrderQty,OrderMultiple,Tags,FallbackColor
+8901234567890,Coca-Cola 500ml,CC-500,Coca-Cola,Beverages,pc,standard,"Carbonated soft drink, 500ml bottle",https://example.com/coca-cola-500ml.jpg,8,15,10,true,true,12,48,6,24,"cold,drinks",#ef4444
+8901234567891,Basmati Rice 5kg,RICE-BAS-5,Sunrice,Grains,bag,standard,"Premium aged basmati rice, 5kg bag",https://example.com/basmati-5kg.jpg,8,320,260,true,true,5,20,2,4,"rice,staples",#eab308
+8901234567892,Chicken Biryani,BIRYANI-01,House,Cooked Food,plate,standard,"Spiced rice with chicken, served with raita",https://example.com/biryani.jpg,8,90,45,true,false,,,1,1,"hot,popular",#f97316
+8901234567893,Fresh Lime Juice,LIME-01,House,Beverages,glass,standard,"Freshly squeezed lime juice",,8,26,8,true,false,,,1,1,"cold,juice",#22c55e
