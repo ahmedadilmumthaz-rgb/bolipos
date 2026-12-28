@@ -1,12 +1,14 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards, NotFoundException, BadRequestException, Req } from "@nestjs/common";
+import { Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards, NotFoundException, BadRequestException, ConflictException, Req } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { AuthGuard } from "@nestjs/passport";
+import * as bcrypt from "bcrypt";
 import { Permissions } from "../../common/roles.guard";
 import { PERMISSIONS } from "../../common/permissions";
 import { PrismaService } from "../../common/prisma.service";
 import { TenantStatsService } from "./tenant-stats.service";
 import { UpdateTenantDto } from "./dto/update-tenant.dto";
 import { AuthenticatedRequest } from "../../common/authenticated-request";
+import { generateUniqueOutletCode, seedOutletSettings } from "../../common/outlet.util";
 
 @Controller("platform/tenants")
 @UseGuards(AuthGuard("jwt"))
@@ -84,10 +86,22 @@ export class TenantsController {
 
   @Post()
   @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
-  async create(@Body() body: { name: string; status?: string; planId?: string }, @Req() req: any) {
+  async create(
+    @Body() body: { name: string; status?: string; planId?: string; adminName?: string; adminEmail?: string; adminPassword?: string },
+    @Req() req: any,
+  ) {
     if (!body.name?.trim()) throw new BadRequestException("Tenant name is required");
-    const slug = body.name.toLowerCase().trim().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
-    const storeId = String(Math.floor(100000 + Math.random() * 900000));
+    const baseSlug = body.name.toLowerCase().trim().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+    let slug = baseSlug || `store-${Date.now()}`;
+    // Slug must be unique — append a suffix on collision.
+    for (let i = 2; await this.prisma.tenant.findUnique({ where: { slug } }); i++) {
+      slug = `${baseSlug}-${i}`;
+    }
+    let storeId = "";
+    do {
+      storeId = String(Math.floor(100000 + Math.random() * 900000));
+    } while (await this.prisma.tenant.findUnique({ where: { storeId } }));
+
     const tenant = await this.prisma.tenant.create({
       data: {
         name: body.name.trim(),
@@ -98,10 +112,44 @@ export class TenantsController {
         modules: ["pos", "inventory", "customers", "payments"],
       },
     });
+
     // Create default settings
     await this.prisma.tenantSettings.create({ data: { tenantId: tenant.id } }).catch(() => {});
-    this.log("tenant_created", tenant.id, tenant.name, { slug, storeId }, req);
-    return tenant;
+
+    // Default outlet so the tenant is immediately usable
+    const outlet = await this.prisma.outlet.create({
+      data: {
+        tenantId: tenant.id,
+        name: `${tenant.name} Main`,
+        type: "retail",
+        code: await generateUniqueOutletCode(this.prisma),
+      },
+    });
+    await seedOutletSettings(this.prisma, outlet.id, tenant.id).catch(() => {});
+
+    // Optional initial admin user (the tenant cannot be logged into without a user)
+    let adminUser: { id: string; email: string } | null = null;
+    if (body.adminEmail?.trim() && body.adminPassword) {
+      const email = body.adminEmail.trim().toLowerCase();
+      if (body.adminPassword.length < 6) throw new BadRequestException("Admin password must be at least 6 characters");
+      const hashed = await bcrypt.hash(body.adminPassword, 12);
+      const created = await this.prisma.user.create({
+        data: {
+          tenantId: tenant.id,
+          name: body.adminName?.trim() || "Administrator",
+          email,
+          password: hashed,
+          role: "administrator",
+          outletId: outlet.id,
+          emailVerified: true,
+        },
+        select: { id: true, email: true },
+      });
+      adminUser = created;
+    }
+
+    this.log("tenant_created", tenant.id, tenant.name, { slug, storeId, adminEmail: adminUser?.email || null }, req);
+    return { ...tenant, adminUser };
   }
 
   @Get(":id")
@@ -112,13 +160,119 @@ export class TenantsController {
       include: {
         assignedPlan: true,
         _count: { select: { users: true, outlets: true, products: true, customers: true, sales: true } },
-        users: { select: { id: true, name: true, email: true, role: true, isActive: true, createdAt: true } },
+        users: { select: { id: true, name: true, email: true, role: true, isActive: true, createdAt: true, outletId: true, outlet: { select: { name: true } } } },
+        outlets: { select: { id: true, name: true, code: true, isActive: true } },
         settings: true,
       },
     });
     if (!tenant) throw new NotFoundException("Tenant not found");
     const settings = tenant.settings ? (() => { const { smtpPass, mailgunApiKey, ...rest } = tenant.settings as any; return { ...rest, smtpConfigured: !!smtpPass, mailgunConfigured: !!mailgunApiKey }; })() : null;
     return { ...tenant, settings, counts: tenant._count };
+  }
+
+  // ─── Tenant user management ────────────────────────────────
+
+  @Post(":id/users")
+  @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
+  async createUser(
+    @Param("id") id: string,
+    @Body() body: { name: string; email: string; password: string; role?: string; outletId?: string },
+    @Req() req: any,
+  ) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id } });
+    if (!tenant) throw new NotFoundException("Tenant not found");
+    if (!body.name?.trim() || !body.email?.trim()) throw new BadRequestException("Name and email are required");
+    if (!body.password || body.password.length < 6) throw new BadRequestException("Password must be at least 6 characters");
+    const email = body.email.trim().toLowerCase();
+    const existing = await this.prisma.user.findFirst({ where: { tenantId: id, email } });
+    if (existing) throw new ConflictException("Email already in use for this tenant");
+    if (body.outletId) {
+      const outlet = await this.prisma.outlet.findFirst({ where: { id: body.outletId, tenantId: id } });
+      if (!outlet) throw new BadRequestException("Outlet does not belong to this tenant");
+    }
+    const hashed = await bcrypt.hash(body.password, 12);
+    const user = await this.prisma.user.create({
+      data: {
+        tenantId: id,
+        name: body.name.trim(),
+        email,
+        password: hashed,
+        role: body.role || "cashier",
+        outletId: body.outletId || null,
+        emailVerified: true,
+      },
+      select: { id: true, name: true, email: true, role: true, isActive: true, outletId: true, createdAt: true },
+    });
+    this.log("tenant_user_created", id, tenant.name, { userId: user.id, email, role: user.role }, req);
+    return user;
+  }
+
+  @Put(":id/users/:userId")
+  @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
+  async updateUser(
+    @Param("id") id: string,
+    @Param("userId") userId: string,
+    @Body() body: { name?: string; email?: string; role?: string; isActive?: boolean; password?: string; outletId?: string | null },
+    @Req() req: any,
+  ) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id } });
+    if (!tenant) throw new NotFoundException("Tenant not found");
+    const user = await this.prisma.user.findFirst({ where: { id: userId, tenantId: id } });
+    if (!user) throw new NotFoundException("User not found in this tenant");
+
+    const data: any = {};
+    if (body.name !== undefined) data.name = body.name.trim();
+    if (body.email !== undefined) {
+      const email = body.email.trim().toLowerCase();
+      if (email !== user.email) {
+        const dup = await this.prisma.user.findFirst({ where: { tenantId: id, email, id: { not: userId } } });
+        if (dup) throw new ConflictException("Email already in use for this tenant");
+      }
+      data.email = email;
+    }
+    if (body.role !== undefined) data.role = body.role;
+    if (body.isActive !== undefined) data.isActive = body.isActive;
+    if (body.outletId !== undefined) {
+      if (body.outletId) {
+        const outlet = await this.prisma.outlet.findFirst({ where: { id: body.outletId, tenantId: id } });
+        if (!outlet) throw new BadRequestException("Outlet does not belong to this tenant");
+      }
+      data.outletId = body.outletId || null;
+    }
+    if (body.password) {
+      if (body.password.length < 6) throw new BadRequestException("Password must be at least 6 characters");
+      data.password = await bcrypt.hash(body.password, 12);
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: userId },
+      data,
+      select: { id: true, name: true, email: true, role: true, isActive: true, outletId: true, createdAt: true },
+    });
+    this.log(
+      body.password ? "tenant_user_password_reset" : "tenant_user_updated",
+      id, tenant.name,
+      { userId, email: updated.email, ...(body.password ? { passwordReset: true } : {}), ...(body.role !== undefined ? { role: updated.role } : {}), ...(body.isActive !== undefined ? { isActive: updated.isActive } : {}) },
+      req,
+    );
+    return updated;
+  }
+
+  @Delete(":id/users/:userId")
+  @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
+  async deleteUser(@Param("id") id: string, @Param("userId") userId: string, @Req() req: any) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id } });
+    if (!tenant) throw new NotFoundException("Tenant not found");
+    const user = await this.prisma.user.findFirst({ where: { id: userId, tenantId: id } });
+    if (!user) throw new NotFoundException("User not found in this tenant");
+    // Never delete the last administrator of a tenant — lock them out otherwise.
+    if (["administrator", "owner"].includes(user.role)) {
+      const otherAdmins = await this.prisma.user.count({ where: { tenantId: id, role: { in: ["administrator", "owner"] }, id: { not: userId } } });
+      if (otherAdmins === 0) throw new BadRequestException("Cannot delete the last administrator of this tenant");
+    }
+    await this.prisma.user.delete({ where: { id: userId } });
+    this.log("tenant_user_deleted", id, tenant.name, { userId, email: user.email }, req);
+    return { message: "User deleted" };
   }
 
   @Put(":id")

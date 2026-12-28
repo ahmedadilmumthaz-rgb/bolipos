@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Param, Query, Req, NotFoundException } from "@nestjs/common";
+import { Controller, Get, Post, Put, Body, Param, Query, Req, NotFoundException } from "@nestjs/common";
 import { AuthService } from "./auth.service";
 import { RegisterDto } from "./dto/register.dto";
 import { LoginDto } from "./dto/login.dto";
@@ -64,5 +64,17 @@ export class AuthController {
   @Roles("administrator", "owner")
   linkUser(@Body() body: { email: string; role?: string }, @Req() req: any) {
     return this.authService.linkUser(req.tenantId, req.user.id, body);
+  }
+
+  @Post("change-password")
+  @UseGuards(AuthGuard("jwt"))
+  changePassword(@Body() body: { currentPassword: string; newPassword: string }, @Req() req: any) {
+    return this.authService.changePassword(req.user.id, body.currentPassword, body.newPassword);
+  }
+
+  @Put("profile")
+  @UseGuards(AuthGuard("jwt"))
+  updateProfile(@Body() body: { name?: string }, @Req() req: any) {
+    return this.authService.updateOwnProfile(req.user.id, body);
   }
 }
