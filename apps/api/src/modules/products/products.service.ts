@@ -407,11 +407,107 @@ export class ProductsService {
     return { count: result.count };
   }
 
+  /**
+   * Tables that hold historical/transactional references to a product. These
+   * rows must never be destroyed silently by a product delete (FK restrict).
+   */
+  private readonly productReferenceModels: { model: string; label: string }[] = [
+    { model: "saleItem", label: "sales" },
+    { model: "invoiceItem", label: "invoices" },
+    { model: "quoteItem", label: "quotations" },
+    { model: "stockMovement", label: "stock movements" },
+    { model: "stockTransfer", label: "stock transfers" },
+    { model: "stockTransferItem", label: "stock transfers" },
+    { model: "outletStockRequestItem", label: "outlet stock requests" },
+    { model: "stockBatch", label: "stock batches" },
+    { model: "stockCountItem", label: "stock counts" },
+    { model: "rfqItem", label: "RFQs" },
+    { model: "supplierQuoteItem", label: "supplier quotes" },
+    { model: "purchaseOrderItem", label: "purchase orders" },
+    { model: "purchaseRequestItem", label: "purchase requests" },
+    { model: "goodsReceiptItem", label: "goods receipts" },
+    { model: "supplierReturnItem", label: "supplier returns" },
+    { model: "productionRun", label: "production runs" },
+  ];
+
+  /** Map productId → distinct reference categories for the given product ids. */
+  private async getProductReferences(tenantId: string, ids: string[]): Promise<Map<string, string[]>> {
+    const reasons = new Map<string, Set<string>>();
+    if (ids.length === 0) return new Map();
+    await Promise.all(
+      this.productReferenceModels.map(async ({ model, label }) => {
+        try {
+          const rows: { productId?: string | null }[] = await (this.prisma as any)[model].findMany({
+            where: { productId: { in: ids } },
+            select: { productId: true },
+            distinct: ["productId"],
+          });
+          for (const row of rows) {
+            if (!row.productId) continue;
+            if (!reasons.has(row.productId)) reasons.set(row.productId, new Set());
+            reasons.get(row.productId)!.add(label);
+          }
+        } catch {
+          // Ignore models whose schema differs or that aren't generated.
+        }
+      }),
+    );
+    return new Map([...reasons.entries()].map(([id, set]) => [id, [...set]]));
+  }
+
   async batchDelete(tenantId: string, ids: string[]) {
-    const result = await this.prisma.product.deleteMany({
-      where: { id: { in: ids }, tenantId },
+    const uniqueIds = [...new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === "string" && id))];
+    if (uniqueIds.length === 0) return { count: 0, deleted: [], skipped: [] };
+
+    const products = await this.prisma.product.findMany({
+      where: { id: { in: uniqueIds }, tenantId },
+      select: { id: true, name: true },
     });
-    return { count: result.count };
+    const nameById = new Map(products.map((p) => [p.id, p.name]));
+    const knownIds = products.map((p) => p.id);
+    const references = await this.getProductReferences(tenantId, knownIds);
+
+    const deletableIds: string[] = [];
+    const skipped: { id: string; name: string; reason: string }[] = [];
+    for (const id of knownIds) {
+      const refs = references.get(id);
+      if (refs && refs.length > 0) {
+        skipped.push({ id, name: nameById.get(id) || id, reason: `used in ${refs.join(", ")}` });
+      } else {
+        deletableIds.push(id);
+      }
+    }
+
+    let deletedIds: string[] = [];
+    if (deletableIds.length > 0) {
+      try {
+        const result = await this.prisma.product.deleteMany({ where: { id: { in: deletableIds }, tenantId } });
+        deletedIds = result.count === deletableIds.length ? deletableIds : [];
+        if (deletedIds.length === 0) {
+          // Some unexpected FK blocked a row — delete individually so one bad
+          // product cannot fail the whole batch.
+          for (const id of deletableIds) {
+            try {
+              await this.prisma.product.delete({ where: { id } });
+              deletedIds.push(id);
+            } catch (err: any) {
+              skipped.push({ id, name: nameById.get(id) || id, reason: "used in other records" });
+            }
+          }
+        }
+      } catch (err: any) {
+        for (const id of deletableIds) {
+          try {
+            await this.prisma.product.delete({ where: { id } });
+            deletedIds.push(id);
+          } catch (e: any) {
+            skipped.push({ id, name: nameById.get(id) || id, reason: "used in other records" });
+          }
+        }
+      }
+    }
+
+    return { count: deletedIds.length, deleted: deletedIds, skipped };
   }
 
   // ── Product Units ──────────────────────────────────────
@@ -448,7 +544,18 @@ export class ProductsService {
   }
 
   async remove(id: string, tenantId: string) {
-    await this.findOne(id, tenantId);
-    return this.prisma.product.delete({ where: { id } });
+    const product = await this.findOne(id, tenantId);
+    const references = await this.getProductReferences(tenantId, [id]);
+    const refs = references.get(id);
+    if (refs && refs.length > 0) {
+      throw new ConflictException(
+        `Cannot delete "${product.name}" because it is used in ${refs.join(", ")}. Archive it instead.`
+      );
+    }
+    try {
+      return await this.prisma.product.delete({ where: { id } });
+    } catch {
+      throw new ConflictException(`Cannot delete "${product.name}" because it is used in other records. Archive it instead.`);
+    }
   }
 }

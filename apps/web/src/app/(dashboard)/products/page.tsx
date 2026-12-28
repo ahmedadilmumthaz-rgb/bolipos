@@ -449,9 +449,9 @@ body{font-family:'Courier New',monospace;padding:20px}
       await api.delete(`/products/${id}`);
       setProducts(products.filter((p) => p.id !== id));
       toast("Product deleted!", "success");
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to delete product", err);
-      toast("Failed to delete product", "error");
+      toast(err?.message || "Failed to delete product", "error");
     }
   };
 
@@ -930,8 +930,17 @@ body{font-family:'Courier New',monospace;padding:20px}
               try { await api.post("/products/batch-archive", { ids: [...selectedIds] }); setSelectedIds(new Set()); const r = await api.get<Product[]>("/products"); setProducts(r); toast("Archived!", "success"); } catch { toast("Failed", "error"); }
             }}>Archive Selected</Button>
             <Button size="xs" variant="danger-soft" onClick={async () => {
-              if (!confirm(`Permanently delete ${selectedIds.size} products? This cannot be undone.`)) return;
-              try { await api.post("/products/batch-delete", { ids: [...selectedIds] }); setSelectedIds(new Set()); const r = await api.get<Product[]>("/products"); setProducts(r); toast("Deleted!", "success"); } catch { toast("Failed", "error"); }
+              if (!confirm(`Permanently delete ${selectedIds.size} products? This cannot be undone. Products used in sales, inventory or purchasing records will be skipped.`)) return;
+              try {
+                const res = await api.post<{ count: number; skipped?: { id: string; name: string; reason: string }[] }>("/products/batch-delete", { ids: [...selectedIds] });
+                setSelectedIds(new Set());
+                const r = await api.get<Product[]>("/products"); setProducts(r);
+                if (res.skipped && res.skipped.length > 0) {
+                  toast(`Deleted ${res.count} product(s). Skipped ${res.skipped.length} used in transactions: ${res.skipped.slice(0, 3).map((s) => s.name).join(", ")}${res.skipped.length > 3 ? "…" : ""}. Archive them instead.`, "warning");
+                } else {
+                  toast(`Deleted ${res.count} product(s)!`, "success");
+                }
+              } catch (err: any) { toast(err?.message || "Failed to delete products", "error"); }
             }}>Delete Selected</Button>
             <Button size="xs" variant="secondary" className="ml-auto" onClick={() => setSelectedIds(new Set())}>Clear</Button>
           </div>
