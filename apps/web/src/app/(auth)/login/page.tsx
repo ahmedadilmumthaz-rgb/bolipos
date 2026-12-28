@@ -15,8 +15,8 @@ export default function LoginPage() {
   const [step, setStep] = useState<"store" | "login">("store");
   const [storeId, setStoreId] = useState("");
   const [storeName, setStoreName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [email, setEmail] = useState("admin@demo.com");
+  const [password, setPassword] = useState("admin123");
   const [outletCode, setOutletCode] = useState("");
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
@@ -29,19 +29,13 @@ export default function LoginPage() {
     setError("");
     try {
       const res = await fetch(`${API_BASE}/auth/check-store/${encodeURIComponent(storeId.trim().toLowerCase())}`);
-      let data: { name?: string; storeId?: string } | null = null;
-      try { data = await res.json(); } catch { data = null; }
-      if (!data) {
-        setError("API unreachable — the server returned a web page instead of JSON. Check deployment configuration (NEXT_PUBLIC_API_URL and the /api reverse-proxy route).");
-      } else if (!res.ok) {
-        setError("Store not found. Check your store ID.");
-      } else {
-        setStoreName(data.name || "");
-        setStoreId(data.storeId || storeId);
-        setStep("login");
-      }
+      if (!res.ok) throw new Error("Store not found");
+      const data = await res.json();
+      setStoreName(data.name);
+      setStoreId(data.storeId || storeId);
+      setStep("login");
     } catch {
-      setError("Cannot reach the server. Check your connection and try again.");
+      setError("Store not found. Check your store ID.");
     }
     setChecking(false);
   };
@@ -146,7 +140,7 @@ export default function LoginPage() {
               <div>
                 <Label className="text-sm font-medium text-slate-700 dark:text-slate-200">Email</Label>
                 <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com" required />
+                  placeholder="admin@demo.com" required />
               </div>
               <div>
                 <Label className="text-sm font-medium text-slate-700 dark:text-slate-200">Password</Label>

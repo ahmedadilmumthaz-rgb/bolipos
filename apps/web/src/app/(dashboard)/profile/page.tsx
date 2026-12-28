@@ -26,7 +26,6 @@ export default function ProfilePage() {
   const user = useAuth((s) => s.user);
   const tenant = useAuth((s) => s.tenant);
   const [name, setName] = useState("");
-  const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [saving, setSaving] = useState(false);
@@ -43,29 +42,16 @@ export default function ProfilePage() {
 
   const handleSave = async () => {
     if (!name.trim()) { toast("Name is required", "error"); return; }
-    if (password) {
-      if (!currentPassword) { toast("Enter your current password to change it", "error"); return; }
-      if (password.length < 6) { toast("New password must be at least 6 characters", "error"); return; }
-      if (password !== confirmPassword) { toast("Passwords do not match", "error"); return; }
-    }
+    if (password && password !== confirmPassword) { toast("Passwords do not match", "error"); return; }
     setSaving(true);
     try {
-      // Name update — allowed for every role via the self-profile endpoint
-      if (name.trim() !== user!.name) {
-        await api.put("/auth/profile", { name: name.trim() });
-      }
-      if (password) {
-        await api.post("/auth/change-password", { currentPassword, newPassword: password });
-        setCurrentPassword("");
-        setPassword("");
-        setConfirmPassword("");
-      }
+      const data: any = { name: name.trim() };
+      if (password) data.password = password;
+      await api.put(`/users/${user!.id}`, data);
+      setPassword("");
+      setConfirmPassword("");
       toast("Profile updated!", "success");
-      // Refresh the cached user in the store so the header/sidebar reflect the new name
-      await useAuth.getState().fetchProfile();
-    } catch (e) {
-      toast((e as { message?: string })?.message || "Failed to update profile", "error");
-    }
+    } catch { toast("Failed to update profile", "error"); }
     setSaving(false);
   };
 
@@ -107,16 +93,12 @@ export default function ProfilePage() {
             <hr className="border-slate-100 dark:border-slate-700" />
             <p className="text-sm font-medium text-slate-600">Change Password</p>
             <div>
-              <Label className="text-slate-400">Current Password</Label>
-              <Input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Your current password" autoComplete="current-password" />
-            </div>
-            <div>
               <Label className="text-slate-400">New Password</Label>
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave blank to keep current" autoComplete="new-password" />
+              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave blank to keep current" />
             </div>
             <div>
               <Label className="text-slate-400">Confirm Password</Label>
-              <Input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Repeat new password" autoComplete="new-password" />
+              <Input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Repeat new password" />
             </div>
             <Button onClick={handleSave} loading={saving} className="w-full" size="sm">
               {saving ? "Saving..." : "Save Profile"}

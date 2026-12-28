@@ -29,40 +29,13 @@ async function fetchAPI<T>(
     ...options,
   });
 
-  // Read the body as text and parse defensively: a reverse proxy / misconfigured
-  // NEXT_PUBLIC_API_URL can return an HTML page instead of JSON — give a clear
-  // error instead of a cryptic "Unexpected token '<'".
-  const text = await res.text();
-  let data: any = null;
-  let isJson = true;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    isJson = false;
-  }
-
   if (!res.ok) {
-    if (isJson && data) {
-      const msg = data.message || data.error || res.statusText || `HTTP ${res.status}`;
-      throw new Error(Array.isArray(msg) ? msg[0] : msg);
-    }
-    if (!isJson) {
-      throw new Error(
-        `API responded with HTTP ${res.status} and an HTML page instead of JSON. ` +
-        `The API is not reachable at ${API_BASE} — check NEXT_PUBLIC_API_URL and the reverse-proxy /api route.`
-      );
-    }
-    throw new Error(res.statusText || `HTTP ${res.status}`);
+    const body = await res.json().catch(() => null);
+    const msg = body?.message || body?.error || res.statusText || `HTTP ${res.status}`;
+    throw new Error(Array.isArray(msg) ? msg[0] : msg);
   }
 
-  if (!isJson) {
-    throw new Error(
-      `The server returned an HTML page instead of JSON from ${API_BASE}${endpoint}. ` +
-      `Check that NEXT_PUBLIC_API_URL points to the API (…/api) and that the API is running.`
-    );
-  }
-
-  return data as T;
+  return res.json();
 }
 
 /**

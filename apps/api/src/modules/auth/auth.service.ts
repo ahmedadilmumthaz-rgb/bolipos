@@ -378,32 +378,6 @@ export class AuthService {
     return { message: "User deleted" };
   }
 
-  /** Self-service password change — any authenticated user (incl. platform admin). */
-  async changePassword(userId: string, currentPassword: string, newPassword: string) {
-    if (!currentPassword || !newPassword) throw new BadRequestException("Current and new password are required");
-    if (newPassword.length < 6) throw new BadRequestException("New password must be at least 6 characters");
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new NotFoundException("User not found");
-    const valid = await bcrypt.compare(currentPassword, user.password);
-    if (!valid) throw new UnauthorizedException("Current password is incorrect");
-    const hashed = await bcrypt.hash(newPassword, 12);
-    await this.prisma.user.update({ where: { id: userId }, data: { password: hashed } });
-    return { message: "Password changed successfully" };
-  }
-
-  /** Self-service profile update (name only) — allowed for every role. */
-  async updateOwnProfile(userId: string, data: { name?: string }) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    if (!user) throw new NotFoundException("User not found");
-    const name = data.name?.trim();
-    if (!name) throw new BadRequestException("Name is required");
-    return this.prisma.user.update({
-      where: { id: userId },
-      data: { name },
-      select: { id: true, name: true, email: true, role: true },
-    });
-  }
-
   // ── Multi-tenant store access ────────────────────────────
 
   // List every store a user can access: their primary tenant + linked stores.

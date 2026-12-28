@@ -281,23 +281,11 @@ nginx -t && systemctl reload nginx
 ## 11. Smoke tests
 
 ```bash
-# API reachable through nginx AND answering JSON (the #1 deployment mistake)
-curl -s -o /dev/null -w "%{http_code} %{content_type}\n" https://pos.boliflow.com/api/health   # → 200 application/json
-curl -s https://pos.boliflow.com/api/health | head -c 120                                       # → {"status":"ok",...}
-
-# Login endpoint answers JSON
-curl -s -X POST https://pos.boliflow.com/api/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"admin@boliflow.com","password":"admin123"}' | head -c 80                       # → {"accessToken":"...
-
-# Web app
-curl -s -o /dev/null -w "%{http_code}\n" https://pos.boliflow.com/login                        # → 200
-
-# Built web bundle contains the production API URL (must list files, not empty)
-grep -rl "pos.boliflow.com/api" ~/app/apps/web/.next/static | head -3
+curl -s https://pos.boliflow.com/api/health            # → {"status":"ok"} or 200
+curl -s -o /dev/null -w "%{http_code}" https://pos.boliflow.com/login   # → 200
 ```
 
-Then in a browser: open `https://pos.boliflow.com`, click **"Sign in with email instead"**, log in as `admin@boliflow.com` / `admin123`, change the password (admin sidebar → **Change Password**), create a tenant with an admin user, then log in as that tenant and run one POS sale + a settings save. Check "Online" in the top bar (socket connected).
+Then in a browser: open `https://pos.boliflow.com`, log in with the store ID, change the admin password, run through one POS sale + a settings save. Check "Online" in the top bar (socket connected).
 
 ## 12. Operations
 
@@ -320,66 +308,3 @@ Then in a browser: open `https://pos.boliflow.com`, click **"Sign in with email 
 - [ ] Change `admin123` after first login
 - [ ] Scheduled DB backups (cron above)
 - [ ] Optional: Sentry / structured logging when scaling
-
-## 14. Troubleshooting
-
-### `Unexpected token '<', "<!DOCTYPE "... is not valid JSON` on login
-
-**Meaning:** the login call (`POST` to `NEXT_PUBLIC_API_URL + /auth/login`) returned an **HTML page** instead of JSON from the Nest API — the request did not reach the API. It most likely hit the Next.js web app (404/405 page), a Cloudflare challenge page, or an nginx error page.
-
-Check in this order:
-
-```bash
-# 1) Does /api reach the Nest API and return JSON? (expect: 200 application/json)
-curl -s -o /dev/null -w "%{http_code} %{content_type}\n" https://pos.boliflow.com/api/health
-curl -s https://pos.boliflow.com/api/health
-
-# 2) Does the login endpoint answer JSON? (expect: JSON with accessToken)
-curl -s -X POST https://pos.boliflow.com/api/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"admin@boliflow.com","password":"admin123"}'
-
-# 3) Is the API service running?
-systemctl status bolipos-api --no-pager
-journalctl -u bolipos-api -n 50 --no-pager
-
-# 4) Is the nginx /api/ location loaded? (needs proxy_pass http://127.0.0.1:4000/; WITH trailing slash)
-nginx -T | grep -A5 'location /api/'
-```
-
-**If step 1 returns HTML / 404** → nginx is not routing `/api/` to the API:
-- make sure the site is enabled: `ln -s /etc/nginx/sites-available/bolipos /etc/nginx/sites-enabled/`
-- `nginx -t && systemctl reload nginx`
-- verify the `/api/` block with the trailing slash: `proxy_pass http://127.0.0.1:4000/;`
-- verify the API is up on `127.0.0.1:4000` (step 3)
-
-**If step 1 returns JSON but the browser still fails** → the web bundle was built without the right API URL.
-`NEXT_PUBLIC_API_URL` is inlined **at build time**:
-
-```bash
-cd ~/app
-cat apps/web/.env.local        # must contain NEXT_PUBLIC_API_URL=https://pos.boliflow.com/api
-rm -rf apps/web/.next
-npm run build --workspace apps/web
-systemctl restart bolipos-web
-```
-
-Verify the built bundle actually contains the API URL:
-
-```bash
-grep -rl "pos.boliflow.com/api" apps/web/.next/static | head -3   # must list files
-```
-
-**If you're on Cloudflare:** make sure `/api/*` and `/socket.io/*` are NOT cached or challenged
-(Cache Rule: bypass cache for those paths; turn off Bot Fight Mode / Under Attack Mode for the domain if enabled).
-
-> Since the fix in this repo, the web app shows a clear message instead of the raw JSON parse error:
-> *"API responded with HTTP 404 and an HTML page instead of JSON. The API is not reachable at … — check NEXT_PUBLIC_API_URL and the reverse-proxy /api route."*
-
-### Login with the seeded platform admin
-
-The seeded platform admin is **`admin@boliflow.com` / `admin123`** (no store ID needed):
-
-1. On the login screen click **"Sign in with email instead"** (or enter store ID `000000` for the *BoliPOS Platform* tenant), enter the email + password.
-2. You land on `/admin/tenants`. **Change the password immediately** via **Change Password** in the admin sidebar.
-3. Create tenants from **+ Create Tenant** (name + initial admin user), then manage their users from the tenant's **Users** tab: add user, reset password, activate/deactivate, delete.

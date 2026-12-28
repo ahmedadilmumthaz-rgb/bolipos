@@ -1,13 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BarChart3, ClipboardList, CreditCard, HeartPulse, KeyRound, NotebookPen, Package, Store, Wand2 } from "lucide-react";
+import { BarChart3, ClipboardList, CreditCard, HeartPulse, NotebookPen, Package, Store, Wand2 } from "lucide-react";
 
 import { usePathname, useRouter } from "next/navigation";
 import {useAuth} from "@/store/auth";
-import {api} from "@/lib/api";
-import { useToast } from "@/components/Toast";
-import {Button, Input, Label, Modal} from "@/components/ui";
 import Link from "next/link";
 
 const navItems = [
@@ -24,13 +21,9 @@ const navItems = [
 export default function AdminLayout({children}: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { toast } = useToast();
   const user = useAuth((s) => s.user);
   const tenant = useAuth((s) => s.tenant);
   const [authed, setAuthed] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
-  const [pwSaving, setPwSaving] = useState(false);
 
   useEffect(() => {
     const token = localStorage.getItem("token");
@@ -43,22 +36,6 @@ export default function AdminLayout({children}: { children: React.ReactNode }) {
     }
     setAuthed(true);
   }, []);
-
-  const changePassword = async () => {
-    if (!pw.current || !pw.next) { toast("Fill in all password fields", "error"); return; }
-    if (pw.next.length < 6) { toast("New password must be at least 6 characters", "error"); return; }
-    if (pw.next !== pw.confirm) { toast("Passwords do not match", "error"); return; }
-    setPwSaving(true);
-    try {
-      await api.post("/auth/change-password", { currentPassword: pw.current, newPassword: pw.next });
-      toast("Password changed!", "success");
-      setShowPassword(false);
-      setPw({ current: "", next: "", confirm: "" });
-    } catch (e) {
-      toast((e as { message?: string })?.message || "Failed to change password", "error");
-    }
-    setPwSaving(false);
-  };
 
   if (!authed) return null;
 
@@ -88,12 +65,8 @@ export default function AdminLayout({children}: { children: React.ReactNode }) {
             <p className="text-xs text-slate-400 truncate">{user?.name || "Admin"}</p>
             <p className="text-xs text-slate-500 truncate">{user?.email}</p>
           </div>
-          <button onClick={() => setShowPassword(true)}
-            className="w-full mt-2 flex items-center justify-center gap-1.5 text-xs text-slate-400 hover:text-white transition text-center py-2">
-            <KeyRound className="w-3.5 h-3.5" /> Change Password
-          </button>
           <button onClick={() => { useAuth.getState().logout(); router.replace("/login"); }}
-            className="w-full text-xs text-slate-500 hover:text-slate-300 transition text-center py-2">
+            className="w-full mt-2 text-xs text-slate-500 hover:text-slate-300 transition text-center py-2">
             Sign Out
           </button>
         </div>
@@ -101,36 +74,6 @@ export default function AdminLayout({children}: { children: React.ReactNode }) {
       <main className="flex-1 overflow-y-auto bg-slate-50">
         <div className="p-8">{children}</div>
       </main>
-
-      <Modal
-        open={showPassword}
-        onClose={() => setShowPassword(false)}
-        title="Change Admin Password"
-        size="sm"
-        footer={
-          <>
-            <Button variant="secondary" className="flex-1" onClick={() => setShowPassword(false)}>Cancel</Button>
-            <Button className="flex-1" onClick={changePassword} disabled={pwSaving}>
-              {pwSaving ? "Saving..." : "Change Password"}
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          <div>
-            <Label>Current password</Label>
-            <Input type="password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} placeholder="Current password" autoComplete="current-password" />
-          </div>
-          <div>
-            <Label>New password</Label>
-            <Input type="password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} placeholder="At least 6 characters" autoComplete="new-password" />
-          </div>
-          <div>
-            <Label>Confirm new password</Label>
-            <Input type="password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} placeholder="Repeat new password" autoComplete="new-password" />
-          </div>
-        </div>
-      </Modal>
     </div>
   );
 }
