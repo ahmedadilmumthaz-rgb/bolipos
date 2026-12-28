@@ -114,6 +114,12 @@ export default function ProductsPage() {
   const [barcodeFound, setBarcodeFound] = useState<{ name: string; brand?: string; category?: string; imageUrl?: string; details?: string[] } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [importLoading, setImportLoading] = useState(false);
+  const [skuGenerating, setSkuGenerating] = useState(false);
+  const [importPreview, setImportPreview] = useState<{ duplicates: { row: number; barcode: string; name: string; existingName: string; reason: "exists" | "file"; duplicateOfRow?: number }[]; total: number; valid: number } | null>(null);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importApplying, setImportApplying] = useState<"merge" | "skip" | null>(null);
+  const [barcodeTaken, setBarcodeTaken] = useState<{ usedBy: string; type: string } | null>(null);
+  const [barcodeChecking, setBarcodeChecking] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [showBulkPrice, setShowBulkPrice] = useState(false);
   const [bulkCategory, setBulkCategory] = useState("");
@@ -121,7 +127,7 @@ export default function ProductsPage() {
   const [bulkValue, setBulkValue] = useState(0);
   const [bulkAction, setBulkAction] = useState<"increase" | "decrease" | "set">("increase");
   const [bulkRunning, setBulkRunning] = useState(false);
-  const [importResult, setImportResult] = useState<{ created: number; errors: { row: number; message: string }[]; total: number } | null>(null);
+  const [importResult, setImportResult] = useState<{ created: number; updated?: number; skipped?: number; errors: { row: number; message: string }[]; total: number } | null>(null);
   const [page, setPage] = useState(1);
   const pageSize = 20;
   const isRecipeMode = ["restaurant", "cafe", "hybrid"].includes(businessMode);
@@ -149,6 +155,27 @@ export default function ProductsPage() {
   }, [editing, loadUnits]);
 
   useEffect(() => { setPage(1); }, [search, showArchived]);
+
+  // Live barcode availability check while adding/editing a product.
+  useEffect(() => {
+    const code = form.barcode.trim();
+    if (!showForm || !code) { setBarcodeTaken(null); setBarcodeChecking(false); return; }
+    let cancelled = false;
+    setBarcodeChecking(true);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.get<{ available: boolean; usedBy?: string; type?: string }>(
+          `/products/check-barcode?barcode=${encodeURIComponent(code)}${editing ? `&excludeId=${encodeURIComponent(editing.id)}` : ""}`
+        );
+        if (!cancelled) setBarcodeTaken(res.available ? null : { usedBy: res.usedBy || "another product", type: res.type || "product" });
+      } catch {
+        if (!cancelled) setBarcodeTaken(null);
+      } finally {
+        if (!cancelled) setBarcodeChecking(false);
+      }
+    }, 350);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [form.barcode, editing, showForm]);
 
   const addUnit = async () => {
     if (!editing || !unitDraft.name.trim()) { toast("Unit name is required", "error"); return; }
@@ -201,7 +228,7 @@ export default function ProductsPage() {
       setVariants(data);
       setEditVariant(null);
       setVForm({ name: "", sku: "", barcode: "", priceAdjustment: 0, stock: 0, trackStock: true });
-    } catch { alert("Failed to save variant"); }
+    } catch (err: any) { alert(err?.message || "Failed to save variant"); }
   };
 
   const deleteVariant = async (id: string) => {
@@ -273,6 +300,10 @@ export default function ProductsPage() {
   });
 
   const handleSave = async () => {
+    if (barcodeTaken) {
+      toast(`Barcode "${form.barcode.trim()}" is already used by ${barcodeTaken.type} "${barcodeTaken.usedBy}". Use a unique barcode.`, "error");
+      return;
+    }
     try {
       if (editing) {
         const updated = await api.put<Product>(`/products/${editing.id}`, form);
@@ -496,6 +527,60 @@ body{font-family:'Courier New',monospace;padding:20px}
     setBarcodeLoading(false);
   };
 
+  // ─── CSV import (preview duplicates → prompt merge/skip) ──
+  const uploadImport = async (file: File, action?: "merge" | "skip") => {
+    const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+    const token = localStorage.getItem("token");
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch(`${API_BASE}/products/import${action ? `?duplicateAction=${action}` : ""}`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: fd,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.message || "Import failed");
+    return data;
+  };
+
+  const applyImport = async (file: File, action: "merge" | "skip") => {
+    setImportApplying(action);
+    setImportLoading(true);
+    try {
+      const result = await uploadImport(file, action);
+      setImportResult(result);
+      setImportPreview(null);
+      setImportFile(null);
+      if ((result.created || 0) + (result.updated || 0) > 0) {
+        const refreshed = await api.get<any[]>("/products");
+        setProducts(refreshed);
+      }
+    } catch (err: any) {
+      toast(err?.message || "Import failed", "error");
+    }
+    setImportApplying(null);
+    setImportLoading(false);
+  };
+
+  const handleImportFile = async (file: File) => {
+    setImportResult(null);
+    setImportPreview(null);
+    setImportLoading(true);
+    try {
+      const preview = await uploadImport(file);
+      if (preview.duplicates?.length > 0) {
+        // Prompt: existing/duplicate barcodes found — let the user choose merge or skip.
+        setImportFile(file);
+        setImportPreview(preview);
+      } else {
+        await applyImport(file, "skip");
+      }
+    } catch (err: any) {
+      toast(err?.message || "Import failed", "error");
+    }
+    setImportLoading(false);
+  };
+
   // ─── Recipe management ────────────────────────────────────
 
   const openRecipe = async (product: Product) => {
@@ -566,6 +651,7 @@ body{font-family:'Courier New',monospace;padding:20px}
   const totalPages = Math.ceil(visibleProducts.length / pageSize);
   const safePage = totalPages > 0 ? Math.min(page, totalPages) : 1;
   const pageData = visibleProducts.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const pageAllSelected = pageData.length > 0 && pageData.every((p) => selectedIds.has(p.id));
 
   return (
     <div>
@@ -576,22 +662,12 @@ body{font-family:'Courier New',monospace;padding:20px}
             {showArchived ? <><Package className="w-4 h-4 inline-block" /> Show Active</> : <><Folder className="w-4 h-4 inline-block" /> Show Archived</>}
           </Button>
           <label className={`inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-medium cursor-pointer transition bg-white border border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 ${importLoading ? "opacity-50" : ""}`}>
-            <Download className="w-4 h-4 inline-block" /> Import CSV
-            <input type="file" accept=".csv" className="hidden" onChange={async (e) => {
-              const file = e.target.files?.[0]; if (!file) return;
-              setImportLoading(true); setImportResult(null);
-              try {
-                const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
-                const token = localStorage.getItem("token");
-                const fd = new FormData(); fd.append("file", file);
-                const res = await fetch(`${API_BASE}/products/import`, { method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, body: fd });
-                const result = await res.json();
-                setImportResult(result);
-                if (result.created > 0) {
-                  const updated = await api.get<any[]>("/products"); setProducts(updated);
-                }
-              } catch { toast("Import failed", "error"); }
-              setImportLoading(false); e.target.value = "";
+            <Download className="w-4 h-4 inline-block" /> {importLoading ? "Importing..." : "Import CSV"}
+            <input type="file" accept=".csv" className="hidden" disabled={importLoading} onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              await handleImportFile(file);
             }} />
           </label>
           <Button variant="secondary" size="sm" onClick={() => { setShowBulkPrice(true); setBulkCategory(""); setBulkValue(0); setBulkAction("increase"); setBulkMode("pct"); }}>
@@ -690,6 +766,14 @@ body{font-family:'Courier New',monospace;padding:20px}
                   />
                   <Button type="button" variant="secondary" size="sm" onClick={handleBarcodeLookup} disabled={!form.barcode.trim() || barcodeLoading}>{barcodeLoading ? "..." : "Lookup"}</Button>
                 </div>
+                {barcodeTaken && (
+                  <p className="text-xs text-red-600 dark:text-red-400 mt-1 font-medium">
+                    Barcode already used by {barcodeTaken.type} &ldquo;{barcodeTaken.usedBy}&rdquo;. Enter a unique barcode.
+                  </p>
+                )}
+                {!barcodeTaken && barcodeChecking && form.barcode.trim() && (
+                  <p className="text-xs text-slate-400 mt-1">Checking barcode...</p>
+                )}
               </div>
               {barcodeFound && (
                 <div className="md:col-span-4 bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 rounded-xl px-4 py-3 text-sm text-green-800 dark:text-green-400 flex items-center gap-3">
@@ -836,6 +920,11 @@ body{font-family:'Courier New',monospace;padding:20px}
         {selectedIds.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 px-5 py-3 bg-sales-light dark:bg-sales/20 border-b border-sales/20 dark:border-sales/30">
             <span className="text-sm text-sales dark:text-sales font-medium">{selectedIds.size} selected</span>
+            {selectedIds.size < visibleProducts.length && (
+              <Button size="xs" variant="secondary" onClick={() => setSelectedIds(new Set(visibleProducts.map((p) => p.id)))}>
+                Select all {visibleProducts.length} products
+              </Button>
+            )}
             <Button size="xs" variant="warning-soft" onClick={async () => {
               if (!confirm(`Archive ${selectedIds.size} products?`)) return;
               try { await api.post("/products/batch-archive", { ids: [...selectedIds] }); setSelectedIds(new Set()); const r = await api.get<Product[]>("/products"); setProducts(r); toast("Archived!", "success"); } catch { toast("Failed", "error"); }
@@ -852,11 +941,13 @@ body{font-family:'Courier New',monospace;padding:20px}
             <THead>
               <Tr>
                 <Th className="w-10">
-                  <input type="checkbox" className="w-4 h-4 accent-sales"
-                    checked={pageData.length > 0 && selectedIds.size === pageData.length}
+                  <input type="checkbox" className="w-4 h-4 accent-sales" title="Select page"
+                    checked={pageAllSelected}
                     onChange={() => {
-                      if (selectedIds.size === pageData.length) setSelectedIds(new Set());
-                      else setSelectedIds(new Set(pageData.map((p) => p.id)));
+                      const next = new Set(selectedIds);
+                      if (pageAllSelected) pageData.forEach((p) => next.delete(p.id));
+                      else pageData.forEach((p) => next.add(p.id));
+                      setSelectedIds(next);
                     }} />
                 </Th>
                 <Th>Name</Th>
@@ -941,6 +1032,17 @@ body{font-family:'Courier New',monospace;padding:20px}
           if (!confirm("Generate barcodes for all products without one?")) return;
           try { const r = await api.post<{ count: number }>("/products/batch-generate-barcodes", {}); toast(`${r.count} barcodes generated!`, "success"); const refreshed = await api.get<Product[]>("/products"); setProducts(refreshed); } catch { toast("Failed", "error"); }
         }}><Bookmark className="w-4 h-4 inline-block" /> Generate Barcodes</Button>
+        <Button variant="ghost" size="sm" className="text-indigo-600 hover:text-indigo-800" disabled={skuGenerating} onClick={async () => {
+          if (!confirm("Generate SKUs for all products that don't have one?")) return;
+          setSkuGenerating(true);
+          try {
+            const r = await api.post<{ count: number }>("/products/batch-generate-skus", {});
+            toast(r.count > 0 ? `${r.count} SKUs generated!` : "All products already have a SKU", "success");
+            const refreshed = await api.get<Product[]>("/products");
+            setProducts(refreshed);
+          } catch (err: any) { toast(err?.message || "Failed to generate SKUs", "error"); }
+          setSkuGenerating(false);
+        }}><Bookmark className="w-4 h-4 inline-block" /> {skuGenerating ? "Generating SKUs..." : "Generate SKUs"}</Button>
       </div>
 
       {/* Bulk Price Update Modal */}
@@ -1007,6 +1109,43 @@ body{font-family:'Courier New',monospace;padding:20px}
         </div>
       </Modal>
 
+      {/* Duplicate Barcode Prompt Modal */}
+      <Modal
+        open={!!importPreview}
+        onClose={() => { if (!importApplying) { setImportPreview(null); setImportFile(null); } }}
+        title="Duplicate barcodes found"
+        size="md"
+        footer={
+          <div className="flex flex-col sm:flex-row gap-2 w-full">
+            <Button className="flex-1" onClick={() => importFile && applyImport(importFile, "merge")} loading={importApplying === "merge"} disabled={!!importApplying}>Merge duplicates</Button>
+            <Button variant="secondary" className="flex-1" onClick={() => importFile && applyImport(importFile, "skip")} loading={importApplying === "skip"} disabled={!!importApplying}>Skip duplicates</Button>
+            <Button variant="ghost" onClick={() => { setImportPreview(null); setImportFile(null); }} disabled={!!importApplying}>Cancel</Button>
+          </div>
+        }
+      >
+        {importPreview && (
+          <>
+            <p className="text-sm text-slate-600 dark:text-slate-300 mb-2">
+              {importPreview.duplicates.length} row(s) use a barcode that already exists in your products or is repeated in the file ({importPreview.total} rows total).
+            </p>
+            <p className="text-xs text-slate-500 mb-3">
+              <strong>Merge</strong> updates the existing product with the CSV values and keeps importing new rows.
+              <strong> Skip</strong> leaves existing products unchanged and ignores these rows.
+            </p>
+            <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700 border rounded-xl px-3">
+              {importPreview.duplicates.map((d, i) => (
+                <div key={i} className="py-2 text-xs">
+                  <span className="font-mono font-semibold">{d.barcode}</span> — Row {d.row}: {d.name}{" "}
+                  <span className="text-amber-600 dark:text-amber-400">
+                    {d.reason === "exists" ? `matches existing product "${d.existingName}"` : `duplicate of row ${d.duplicateOfRow} "${d.existingName}"`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </Modal>
+
       {/* Import Result Modal */}
       <Modal
         open={!!importResult}
@@ -1017,8 +1156,14 @@ body{font-family:'Courier New',monospace;padding:20px}
       >
         {importResult && (
           <>
-            <p className="text-sm text-slate-500 mb-4">{importResult.created} of {importResult.total} products created successfully.</p>
-            {importResult.created > 0 && <p className="text-sm text-green-600 font-medium mb-3"><Check className="w-4 h-4 inline-block" /> {importResult.created} created</p>}
+            <p className="text-sm text-slate-500 mb-4">{importResult.total} rows processed.</p>
+            {(importResult.created > 0 || (importResult.updated || 0) > 0 || (importResult.skipped || 0) > 0) && (
+              <div className="space-y-1 mb-3 text-sm">
+                {importResult.created > 0 && <p className="text-green-600 font-medium"><Check className="w-4 h-4 inline-block" /> {importResult.created} created</p>}
+                {(importResult.updated || 0) > 0 && <p className="text-blue-600 font-medium">{importResult.updated} merged/updated</p>}
+                {(importResult.skipped || 0) > 0 && <p className="text-amber-600 font-medium">{importResult.skipped} skipped (duplicate barcode)</p>}
+              </div>
+            )}
             {importResult.errors.length > 0 && (
               <div className="max-h-40 overflow-y-auto space-y-1 mb-3">
                 <p className="text-sm text-red-600 font-medium">Errors ({importResult.errors.length}):</p>

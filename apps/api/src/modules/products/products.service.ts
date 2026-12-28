@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException, ConflictException } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma.service";
 import { getProductOverrides, applyProductOverrides } from "../../common/outlet.util";
 import { CreateProductDto } from "./dto/create-product.dto";
@@ -75,10 +75,63 @@ export class ProductsService {
     return rest;
   }
 
+  private normalizeBarcode(value?: string | null): string | null {
+    const code = (value ?? "").trim();
+    return code ? code : null;
+  }
+
+  /**
+   * Barcodes must be unique within a tenant across both products and variants.
+   * Throws a 409 with a human-readable message when the barcode is already used.
+   */
+  private async assertBarcodeAvailable(
+    tenantId: string,
+    barcode: string | null | undefined,
+    opts: { excludeProductId?: string; excludeVariantId?: string } = {},
+  ): Promise<string | null> {
+    const code = this.normalizeBarcode(barcode);
+    if (!code) return null;
+    const product = await this.prisma.product.findFirst({
+      where: { tenantId, barcode: code, ...(opts.excludeProductId ? { id: { not: opts.excludeProductId } } : {}) },
+      select: { id: true, name: true },
+    });
+    if (product) {
+      throw new ConflictException(`Barcode "${code}" is already used by product "${product.name}"`);
+    }
+    const variant = await this.prisma.productVariant.findFirst({
+      where: { tenantId, barcode: code, ...(opts.excludeVariantId ? { id: { not: opts.excludeVariantId } } : {}) },
+      select: { id: true, name: true },
+    });
+    if (variant) {
+      throw new ConflictException(`Barcode "${code}" is already used by variant "${variant.name}"`);
+    }
+    return code;
+  }
+
+  /** Lightweight availability check used by the Add/Edit Product form. */
+  async checkBarcode(tenantId: string, barcode?: string, excludeId?: string) {
+    const code = this.normalizeBarcode(barcode);
+    if (!code) return { available: true, barcode: null as string | null };
+    const product = await this.prisma.product.findFirst({
+      where: { tenantId, barcode: code, ...(excludeId ? { id: { not: excludeId } } : {}) },
+      select: { id: true, name: true },
+    });
+    if (product) return { available: false, barcode: code, usedBy: product.name, type: "product" as const };
+    const variant = await this.prisma.productVariant.findFirst({
+      where: { tenantId, barcode: code },
+      select: { id: true, name: true },
+    });
+    if (variant) return { available: false, barcode: code, usedBy: variant.name, type: "variant" as const };
+    return { available: true, barcode: code };
+  }
+
   async create(tenantId: string, data: any) {
     const rest = await this.resolveNamedRefs(tenantId, data);
     for (const fk of ["brandId", "unitId", "taxGroupId", "categoryId", "preferredSupplierId"]) {
       if (rest[fk] === "") rest[fk] = null;
+    }
+    if (rest.barcode !== undefined) {
+      rest.barcode = await this.assertBarcodeAvailable(tenantId, rest.barcode);
     }
     return this.prisma.product.create({
       data: { ...rest, tenantId },
@@ -96,6 +149,9 @@ export class ProductsService {
     // Convert empty string foreign keys to null to avoid FK constraint violations
     for (const fk of ["brandId", "unitId", "taxGroupId", "categoryId", "preferredSupplierId"]) {
       if (updateData[fk] === "") updateData[fk] = null;
+    }
+    if (updateData.barcode !== undefined) {
+      updateData.barcode = await this.assertBarcodeAvailable(tenantId, updateData.barcode, { excludeProductId: id });
     }
     return this.prisma.product.update({
       where: { id },
@@ -141,17 +197,20 @@ export class ProductsService {
   }
 
   async generateBarcode(id: string, tenantId: string) {
-    const product = await this.findOne(id, tenantId);
+    await this.findOne(id, tenantId);
 
     const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-    let barcode: string;
+    let barcode = "";
     let attempts = 0;
     do {
       const code = Array.from({ length: 8 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
       barcode = `INV${code}`;
       attempts++;
-      const existing = await this.prisma.product.findFirst({ where: { barcode, tenantId } });
-      if (!existing) break;
+      const [existingProduct, existingVariant] = await Promise.all([
+        this.prisma.product.findFirst({ where: { barcode, tenantId }, select: { id: true } }),
+        this.prisma.productVariant.findFirst({ where: { barcode, tenantId }, select: { id: true } }),
+      ]);
+      if (!existingProduct && !existingVariant) break;
     } while (attempts < 50);
 
     return this.prisma.product.update({
@@ -163,7 +222,7 @@ export class ProductsService {
 
   async batchGenerateBarcodes(tenantId: string) {
     const products = await this.prisma.product.findMany({
-      where: { tenantId, barcode: null },
+      where: { tenantId, OR: [{ barcode: null }, { barcode: "" }] },
       select: { id: true },
     });
 
@@ -174,6 +233,170 @@ export class ProductsService {
     }
 
     return { count: updated.length, productIds: updated };
+  }
+
+  /** Generate unique sequential SKUs (PRD-00001…) for all products missing one. */
+  async batchGenerateSkus(tenantId: string) {
+    const [missing, existingProducts, existingVariants] = await Promise.all([
+      this.prisma.product.findMany({
+        where: { tenantId, OR: [{ sku: null }, { sku: "" }] },
+        select: { id: true },
+        orderBy: { createdAt: "asc" },
+      }),
+      this.prisma.product.findMany({ where: { tenantId, sku: { not: null } }, select: { sku: true } }),
+      this.prisma.productVariant.findMany({ where: { tenantId, sku: { not: null } }, select: { sku: true } }),
+    ]);
+
+    const used = new Set<string>();
+    let maxNumber = 0;
+    for (const s of [...existingProducts.map((p) => p.sku), ...existingVariants.map((v) => v.sku)]) {
+      if (!s) continue;
+      used.add(s);
+      const m = /^PRD-(\d+)$/i.exec(s);
+      if (m) maxNumber = Math.max(maxNumber, parseInt(m[1], 10));
+    }
+
+    let next = maxNumber + 1;
+    const productIds: string[] = [];
+    for (const p of missing) {
+      let sku: string;
+      do {
+        sku = `PRD-${String(next).padStart(5, "0")}`;
+        next++;
+      } while (used.has(sku));
+      used.add(sku);
+      await this.prisma.product.update({ where: { id: p.id }, data: { sku } });
+      productIds.push(p.id);
+    }
+
+    return { count: productIds.length, productIds };
+  }
+
+  // ── CSV Import (preview / skip / merge duplicates) ─────
+
+  async importRows(
+    tenantId: string,
+    rows: {
+      row: number;
+      name: string;
+      sku?: string;
+      barcode?: string;
+      description?: string;
+      sellingPrice?: number;
+      costPrice?: number;
+      categoryName?: string;
+      stock?: number;
+      trackStock?: boolean;
+      isTaxable?: boolean;
+    }[],
+    duplicateAction?: string,
+  ) {
+    const action = duplicateAction === "merge" || duplicateAction === "skip" ? duplicateAction : undefined;
+    const barcodes = [...new Set(rows.map((r) => this.normalizeBarcode(r.barcode)).filter(Boolean))] as string[];
+    const existingProducts = barcodes.length
+      ? await this.prisma.product.findMany({
+          where: { tenantId, barcode: { in: barcodes } },
+          select: { id: true, name: true, barcode: true },
+        })
+      : [];
+    const existingByBarcode = new Map<string, { id: string; name: string }>();
+    for (const p of existingProducts) if (p.barcode) existingByBarcode.set(p.barcode, { id: p.id, name: p.name });
+
+    const firstRowByBarcode = new Map<string, { row: number; name: string }>();
+    const duplicates: { row: number; barcode: string; name: string; existingName: string; reason: "exists" | "file"; duplicateOfRow?: number }[] = [];
+    const errors: { row: number; message: string }[] = [];
+    const validRows: typeof rows = [];
+
+    for (const row of rows) {
+      if (!row.name?.trim()) { errors.push({ row: row.row, message: "Name is required" }); continue; }
+      validRows.push(row);
+      const code = this.normalizeBarcode(row.barcode);
+      if (!code) continue;
+      const existing = existingByBarcode.get(code);
+      if (existing) {
+        duplicates.push({ row: row.row, barcode: code, name: row.name, existingName: existing.name, reason: "exists" });
+      } else if (firstRowByBarcode.has(code)) {
+        const first = firstRowByBarcode.get(code)!;
+        duplicates.push({ row: row.row, barcode: code, name: row.name, existingName: first.name, reason: "file", duplicateOfRow: first.row });
+      } else {
+        firstRowByBarcode.set(code, { row: row.row, name: row.name });
+      }
+    }
+
+    // Preview mode: do not write anything, let the client prompt merge/skip.
+    if (!action) {
+      return {
+        preview: true,
+        total: rows.length,
+        valid: validRows.length,
+        duplicates,
+        errors,
+        created: 0,
+        updated: 0,
+        skipped: 0,
+      };
+    }
+
+    const report = { preview: false, total: rows.length, created: 0, updated: 0, skipped: 0, duplicates, errors, createdIds: [] as string[] };
+    const firstRowByBarcodeApplied = new Map<string, { id: string; name: string }>();
+
+    const resolveCategory = async (name?: string) => {
+      if (!name) return undefined;
+      let cat = await this.prisma.category.findFirst({ where: { tenantId, name } });
+      if (!cat) cat = await this.prisma.category.create({ data: { tenantId, name } });
+      return cat.id;
+    };
+
+    for (const row of validRows) {
+      const code = this.normalizeBarcode(row.barcode);
+      try {
+        const existing = code ? (existingByBarcode.get(code) || firstRowByBarcodeApplied.get(code)) : undefined;
+        if (code && existing) {
+          if (action === "skip") {
+            report.skipped++;
+            continue;
+          }
+          // Merge: update the existing product with the CSV values that were provided.
+          const patch: any = { name: row.name.trim() };
+          if (row.sku !== undefined) patch.sku = row.sku;
+          if (row.description !== undefined) patch.description = row.description;
+          if (row.sellingPrice !== undefined) patch.sellingPrice = row.sellingPrice;
+          if (row.costPrice !== undefined) patch.costPrice = row.costPrice;
+          if (row.stock !== undefined) patch.stock = row.stock;
+          if (row.trackStock !== undefined) patch.trackStock = row.trackStock;
+          if (row.isTaxable !== undefined) patch.isTaxable = row.isTaxable;
+          const categoryId = await resolveCategory(row.categoryName);
+          if (categoryId) patch.categoryId = categoryId;
+          await this.prisma.product.update({ where: { id: existing.id }, data: patch });
+          report.updated++;
+          continue;
+        }
+
+        const dto: any = {
+          name: row.name.trim(),
+          sku: row.sku,
+          barcode: code || undefined,
+          description: row.description,
+          sellingPrice: row.sellingPrice ?? 0,
+          costPrice: row.costPrice,
+          stock: row.stock,
+          trackStock: row.trackStock,
+          isTaxable: row.isTaxable,
+          categoryName: row.categoryName,
+        };
+        const created = await this.create(tenantId, dto);
+        report.created++;
+        report.createdIds.push(created.id);
+        if (code) {
+          existingByBarcode.set(code, { id: created.id, name: created.name });
+          firstRowByBarcodeApplied.set(code, { id: created.id, name: created.name });
+        }
+      } catch (err: any) {
+        report.errors.push({ row: row.row, message: err?.message || "Failed to import product" });
+      }
+    }
+
+    return report;
   }
 
   async batchArchive(tenantId: string, ids: string[]) {

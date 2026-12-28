@@ -25,6 +25,28 @@ import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
 import { AuthenticatedRequest } from "../../common/authenticated-request";
 
+/** Minimal CSV line parser supporting quoted fields (e.g. names containing commas). */
+function parseCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') { cur += '"'; i++; }
+        else inQuotes = false;
+      } else cur += ch;
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      out.push(cur); cur = "";
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
 @Controller("products")
 @UseGuards(AuthGuard("jwt"), TenantGuard)
 export class ProductsController {
@@ -66,6 +88,17 @@ export class ProductsController {
   @Post("batch-generate-barcodes")
   batchGenerateBarcodes(@Req() req: AuthenticatedRequest) {
     return this.productsService.batchGenerateBarcodes(req.tenantId);
+  }
+
+  @Permissions(PERMISSIONS.CAN_MANAGE_INVENTORY)
+  @Post("batch-generate-skus")
+  batchGenerateSkus(@Req() req: AuthenticatedRequest) {
+    return this.productsService.batchGenerateSkus(req.tenantId);
+  }
+
+  @Get("check-barcode")
+  checkBarcode(@Req() req: AuthenticatedRequest, @Query("barcode") barcode?: string, @Query("excludeId") excludeId?: string) {
+    return this.productsService.checkBarcode(req.tenantId, barcode, excludeId);
   }
 
   @Permissions(PERMISSIONS.CAN_MANAGE_INVENTORY)
@@ -150,13 +183,17 @@ export class ProductsController {
   @Permissions(PERMISSIONS.CAN_MANAGE_INVENTORY)
   @Post("import")
   @UseInterceptors(FileInterceptor("file"))
-  async import(@Req() req: AuthenticatedRequest, @UploadedFile() file: Express.Multer.File) {
+  async import(
+    @Req() req: AuthenticatedRequest,
+    @UploadedFile() file: Express.Multer.File,
+    @Query("duplicateAction") duplicateAction?: string,
+  ) {
     if (!file) throw new BadRequestException("CSV file is required");
-    const content = file.buffer.toString("utf-8");
-    const lines = content.split("\n").map((l) => l.trim()).filter((l) => l);
+    const content = file.buffer.toString("utf-8").replace(/^\uFEFF/, "");
+    const lines = content.split(/\r?\n/).map((l) => l.trim()).filter((l) => l);
     if (lines.length < 2) throw new BadRequestException("CSV must have a header row and at least one data row");
 
-    const headers = lines[0].split(",").map((h) => h.trim().toLowerCase());
+    const headers = parseCsvLine(lines[0]).map((h) => h.trim().toLowerCase());
     const required = ["name"];
     for (const r of required) {
       if (!headers.includes(r)) throw new BadRequestException(`Missing required column: ${r}`);
@@ -173,31 +210,27 @@ export class ProductsController {
     const trackIdx = headers.indexOf("trackstock");
     const taxIdx = headers.indexOf("istaxable");
 
-    let created = 0;
-    const errors: { row: number; message: string }[] = [];
+    const rows: {
+      row: number; name: string; sku?: string; barcode?: string; description?: string;
+      sellingPrice?: number; costPrice?: number; categoryName?: string; stock?: number;
+      trackStock?: boolean; isTaxable?: boolean;
+    }[] = [];
 
     for (let i = 1; i < lines.length; i++) {
-      const cols = lines[i].split(",").map((c) => c.trim());
-      const name = cols[nameIdx] || "";
-      if (!name) { errors.push({ row: i + 1, message: "Name is required" }); continue; }
-      try {
-        const dto: any = { name };
-        if (skuIdx >= 0 && cols[skuIdx]) dto.sku = cols[skuIdx];
-        if (barcodeIdx >= 0 && cols[barcodeIdx]) dto.barcode = cols[barcodeIdx];
-        if (descIdx >= 0 && cols[descIdx]) dto.description = cols[descIdx];
-        if (priceIdx >= 0 && cols[priceIdx]) dto.sellingPrice = parseFloat(cols[priceIdx]) || 0;
-        if (costIdx >= 0 && cols[costIdx]) dto.costPrice = parseFloat(cols[costIdx]) || 0;
-        if (catIdx >= 0 && cols[catIdx]) dto.categoryName = cols[catIdx];
-        if (stockIdx >= 0 && cols[stockIdx]) dto.stock = parseInt(cols[stockIdx]) || 0;
-        if (trackIdx >= 0 && cols[trackIdx]) dto.trackStock = cols[trackIdx].toLowerCase() === "yes" || cols[trackIdx] === "1";
-        if (taxIdx >= 0 && cols[taxIdx]) dto.isTaxable = cols[taxIdx].toLowerCase() !== "no" && cols[taxIdx] !== "0";
-        await this.productsService.create(req.tenantId, dto);
-        created++;
-      } catch (err: any) {
-        errors.push({ row: i + 1, message: err.message || "Failed to create product" });
-      }
+      const cols = parseCsvLine(lines[i]).map((c) => c.trim());
+      const row: (typeof rows)[number] = { row: i + 1, name: cols[nameIdx] || "" };
+      if (skuIdx >= 0 && cols[skuIdx]) row.sku = cols[skuIdx];
+      if (barcodeIdx >= 0 && cols[barcodeIdx]) row.barcode = cols[barcodeIdx];
+      if (descIdx >= 0 && cols[descIdx]) row.description = cols[descIdx];
+      if (priceIdx >= 0 && cols[priceIdx] !== "" && cols[priceIdx] !== undefined) row.sellingPrice = parseFloat(cols[priceIdx]) || 0;
+      if (costIdx >= 0 && cols[costIdx] !== "" && cols[costIdx] !== undefined) row.costPrice = parseFloat(cols[costIdx]) || 0;
+      if (catIdx >= 0 && cols[catIdx]) row.categoryName = cols[catIdx];
+      if (stockIdx >= 0 && cols[stockIdx] !== "" && cols[stockIdx] !== undefined) row.stock = parseInt(cols[stockIdx], 10) || 0;
+      if (trackIdx >= 0 && cols[trackIdx]) row.trackStock = cols[trackIdx].toLowerCase() === "yes" || cols[trackIdx] === "1";
+      if (taxIdx >= 0 && cols[taxIdx]) row.isTaxable = cols[taxIdx].toLowerCase() !== "no" && cols[taxIdx] !== "0";
+      rows.push(row);
     }
 
-    return { created, errors, total: lines.length - 1 };
+    return this.productsService.importRows(req.tenantId, rows, duplicateAction);
   }
 }
