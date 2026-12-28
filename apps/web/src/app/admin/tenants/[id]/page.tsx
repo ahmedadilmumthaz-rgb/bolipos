@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import {api} from "@/lib/api";
 import {useToast} from "@/components/Toast";
 import Toggle from "@/components/Toggle";
-import { Button, Badge, statusVariant, Input, Select, Label, StatCard, Card, CardBody, CardTitle, TableContainer, TableScroll, Table, THead, TBody, Tr, Th, Td, EmptyState } from "@/components/ui";
+import { Button, Badge, statusVariant, Input, Select, Label, StatCard, Card, CardBody, CardTitle, Modal, TableContainer, TableScroll, Table, THead, TBody, Tr, Th, Td, EmptyState } from "@/components/ui";
 
 const ALL_MODULES = [
   { key: "pos", label: "POS" },
@@ -21,6 +21,16 @@ const ALL_MODULES = [
   { key: "reporting", label: "Reporting" },
 ];
 
+const ROLES = [
+  "administrator", "owner", "manager", "supervisor", "cashier", "waiter",
+  "kitchen_staff", "inventory_staff", "accountant", "auditor",
+];
+
+interface TenantUser {
+  id: string; name: string; email: string; role: string; isActive: boolean;
+  createdAt: string; outletId?: string | null; outlet?: { name: string } | null;
+}
+
 export default function TenantDetailPage() {
   const params = useParams();
   const router = useRouter();
@@ -32,11 +42,20 @@ export default function TenantDetailPage() {
   const [saving, setSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<"overview" | "modules" | "users" | "settings">("overview");
 
+  const [name, setName] = useState("");
   const [status, setStatus] = useState("");
   const [planId, setPlanId] = useState("");
   const [modules, setModules] = useState<string[]>([]);
   const [expiryDate, setExpiryDate] = useState("");
   const [metrics, setMetrics] = useState<any[]>([]);
+
+  // Users tab state
+  const [showAddUser, setShowAddUser] = useState(false);
+  const [userForm, setUserForm] = useState({ name: "", email: "", password: "", role: "cashier", outletId: "" });
+  const [userBusy, setUserBusy] = useState(false);
+  const [resetTarget, setResetTarget] = useState<TenantUser | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<TenantUser | null>(null);
 
   const fetchData = () => {
     Promise.all([
@@ -47,6 +66,7 @@ export default function TenantDetailPage() {
       setTenant(t);
       setPlans(p);
       setMetrics(m || []);
+      setName(t.name || "");
       setStatus(t.status);
       setPlanId(t.planId || "");
       setModules(t.modules || []);
@@ -66,8 +86,76 @@ export default function TenantDetailPage() {
     setSaving(false);
   };
 
+  // ─── User management ─────────────────────────────────────
+
+  const addUser = async () => {
+    if (!userForm.name.trim() || !userForm.email.trim() || !userForm.password) {
+      toast("Name, email and password are required", "error"); return;
+    }
+    if (userForm.password.length < 6) { toast("Password must be at least 6 characters", "error"); return; }
+    setUserBusy(true);
+    try {
+      await api.post(`/platform/tenants/${id}/users`, {
+        name: userForm.name.trim(),
+        email: userForm.email.trim(),
+        password: userForm.password,
+        role: userForm.role,
+        outletId: userForm.outletId || undefined,
+      });
+      toast("User added!", "success");
+      setShowAddUser(false);
+      setUserForm({ name: "", email: "", password: "", role: "cashier", outletId: "" });
+      fetchData();
+    } catch (e) {
+      toast((e as { message?: string })?.message || "Failed to add user", "error");
+    }
+    setUserBusy(false);
+  };
+
+  const resetPassword = async () => {
+    if (!resetTarget) return;
+    if (newPassword.length < 6) { toast("Password must be at least 6 characters", "error"); return; }
+    setUserBusy(true);
+    try {
+      await api.put(`/platform/tenants/${id}/users/${resetTarget.id}`, { password: newPassword });
+      toast(`Password updated for ${resetTarget.name}`, "success");
+      setResetTarget(null);
+      setNewPassword("");
+    } catch (e) {
+      toast((e as { message?: string })?.message || "Failed to reset password", "error");
+    }
+    setUserBusy(false);
+  };
+
+  const toggleUserActive = async (u: TenantUser) => {
+    try {
+      await api.put(`/platform/tenants/${id}/users/${u.id}`, { isActive: !u.isActive });
+      toast(`${u.name} ${u.isActive ? "deactivated" : "activated"}`, "success");
+      fetchData();
+    } catch (e) {
+      toast((e as { message?: string })?.message || "Failed to update user", "error");
+    }
+  };
+
+  const deleteUser = async () => {
+    if (!deleteTarget) return;
+    setUserBusy(true);
+    try {
+      await api.delete(`/platform/tenants/${id}/users/${deleteTarget.id}`);
+      toast("User deleted", "success");
+      setDeleteTarget(null);
+      fetchData();
+    } catch (e) {
+      toast((e as { message?: string })?.message || "Failed to delete user", "error");
+    }
+    setUserBusy(false);
+  };
+
   if (loading) return <p className="text-slate-500 dark:text-slate-400">Loading...</p>;
   if (!tenant) return null;
+
+  const users: TenantUser[] = tenant.users || [];
+  const outlets: { id: string; name: string; code?: string }[] = tenant.outlets || [];
 
   return (
     <div>
@@ -77,7 +165,7 @@ export default function TenantDetailPage() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold dark:text-slate-100">{tenant.name}</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">{tenant.slug} · {tenant.storeId}</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">{tenant.slug} · store ID {tenant.storeId}</p>
         </div>
         <Badge variant={statusVariant(status)}>{status}</Badge>
       </div>
@@ -86,7 +174,7 @@ export default function TenantDetailPage() {
         {(["overview", "modules", "users", "settings"] as const).map((tab) => (
           <button key={tab} onClick={() => setActiveTab(tab)}
             className={`px-5 py-3 text-sm font-medium border-b-2 transition -mb-px ${activeTab === tab ? "border-sales text-sales dark:border-sales dark:text-sales" : "border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"}`}>
-            {tab.charAt(0).toUpperCase() + tab.slice(1)}
+            {tab === "users" ? `Users (${users.length})` : tab.charAt(0).toUpperCase() + tab.slice(1)}
           </button>
         ))}
       </div>
@@ -97,6 +185,10 @@ export default function TenantDetailPage() {
             <CardBody>
               <CardTitle className="mb-4 p-0">General</CardTitle>
               <div className="divide-y divide-slate-100 dark:divide-slate-700">
+                <div className="flex items-center gap-4 py-3">
+                  <Label className="w-32 shrink-0 mb-0">Name</Label>
+                  <Input value={name} onChange={(e) => setName(e.target.value)} className="flex-1" />
+                </div>
                 <div className="flex items-center gap-4 py-3">
                   <Label className="w-32 shrink-0 mb-0">Status</Label>
                   <Select value={status} onChange={(e) => setStatus(e.target.value)} className="flex-1">
@@ -119,7 +211,7 @@ export default function TenantDetailPage() {
                   <Input type="date" value={expiryDate} onChange={(e) => setExpiryDate(e.target.value)} className="flex-1" />
                 </div>
               </div>
-              <Button onClick={() => saveChanges({ status, planId, expiryDate: expiryDate || null })} loading={saving} className="mt-4">
+              <Button onClick={() => saveChanges({ name: name.trim(), status, planId, expiryDate: expiryDate || null })} loading={saving} className="mt-4">
                 {saving ? "Saving..." : "Save Changes"}
               </Button>
             </CardBody>
@@ -213,25 +305,45 @@ export default function TenantDetailPage() {
       )}
 
       {activeTab === "users" && (
-        <div className="max-w-3xl">
+        <div className="max-w-4xl">
           <Card>
             <CardBody>
-              <CardTitle className="mb-4 p-0">Users</CardTitle>
-              {(!tenant.users || tenant.users.length === 0) ? (
-                <EmptyState title="No users found." className="py-6" />
+              <div className="flex items-center justify-between mb-4">
+                <CardTitle className="p-0">Users</CardTitle>
+                <Button size="sm" onClick={() => { setUserForm({ name: "", email: "", password: "", role: "cashier", outletId: "" }); setShowAddUser(true); }}>
+                  + Add User
+                </Button>
+              </div>
+              {users.length === 0 ? (
+                <EmptyState title="No users found." description="Add an administrator so this tenant can log in." className="py-6" />
               ) : (
                 <TableScroll>
                   <Table>
                     <THead className="normal-case tracking-normal text-sm">
-                      <Tr><Th className="pb-3 pr-4">Name</Th><Th className="pb-3 pr-4">Email</Th><Th className="pb-3 pr-4">Role</Th><Th className="pb-3 pr-4">Status</Th></Tr>
+                      <Tr>
+                        <Th className="pb-3 pr-4">Name</Th>
+                        <Th className="pb-3 pr-4">Email</Th>
+                        <Th className="pb-3 pr-4">Role</Th>
+                        <Th className="pb-3 pr-4">Outlet</Th>
+                        <Th className="pb-3 pr-4">Status</Th>
+                        <Th className="pb-3 pr-4 text-right">Actions</Th>
+                      </Tr>
                     </THead>
                     <TBody>
-                      {tenant.users?.map((u: any) => (
+                      {users.map((u) => (
                         <Tr key={u.id}>
-                          <Td className="py-3 pr-4 font-medium">{u.name}</Td>
+                          <Td className="py-3 pr-4 font-medium dark:text-slate-100">{u.name}</Td>
                           <Td className="py-3 pr-4 text-slate-500">{u.email}</Td>
                           <Td className="py-3 pr-4"><Badge>{u.role}</Badge></Td>
+                          <Td className="py-3 pr-4 text-slate-500 text-sm">{u.outlet?.name || "All outlets"}</Td>
                           <Td className="py-3 pr-4"><Badge variant={u.isActive ? "success" : "neutral"}>{u.isActive ? "Active" : "Inactive"}</Badge></Td>
+                          <Td className="py-3 pr-4">
+                            <div className="flex gap-1 justify-end whitespace-nowrap">
+                              <Button size="xs" variant="ghost" className="text-sales hover:text-sales" onClick={() => { setResetTarget(u); setNewPassword(""); }}>Reset Password</Button>
+                              <Button size="xs" variant="ghost" className="text-slate-600 hover:text-slate-800" onClick={() => toggleUserActive(u)}>{u.isActive ? "Deactivate" : "Activate"}</Button>
+                              <Button size="xs" variant="ghost" className="text-red-500 hover:text-red-700" onClick={() => setDeleteTarget(u)}>Delete</Button>
+                            </div>
+                          </Td>
                         </Tr>
                       ))}
                     </TBody>
@@ -263,6 +375,80 @@ export default function TenantDetailPage() {
           </Card>
         </div>
       )}
+
+      {/* Add user modal */}
+      <Modal
+        open={showAddUser}
+        onClose={() => setShowAddUser(false)}
+        title="Add User to Tenant"
+        size="sm"
+        footer={<>
+          <Button variant="secondary" className="flex-1" onClick={() => setShowAddUser(false)}>Cancel</Button>
+          <Button className="flex-1" onClick={addUser} disabled={userBusy}>{userBusy ? "Adding..." : "Add User"}</Button>
+        </>}
+      >
+        <div className="space-y-4">
+          <div>
+            <Label>Name</Label>
+            <Input value={userForm.name} onChange={(e) => setUserForm({ ...userForm, name: e.target.value })} placeholder="Full name" />
+          </div>
+          <div>
+            <Label>Email</Label>
+            <Input type="email" value={userForm.email} onChange={(e) => setUserForm({ ...userForm, email: e.target.value })} placeholder="user@example.com" />
+          </div>
+          <div>
+            <Label>Password</Label>
+            <Input type="password" value={userForm.password} onChange={(e) => setUserForm({ ...userForm, password: e.target.value })} placeholder="At least 6 characters" autoComplete="new-password" />
+          </div>
+          <div>
+            <Label>Role</Label>
+            <Select value={userForm.role} onChange={(e) => setUserForm({ ...userForm, role: e.target.value })}>
+              {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
+            </Select>
+          </div>
+          <div>
+            <Label>Outlet (optional)</Label>
+            <Select value={userForm.outletId} onChange={(e) => setUserForm({ ...userForm, outletId: e.target.value })}>
+              <option value="">All outlets</option>
+              {outlets.map((o) => <option key={o.id} value={o.id}>{o.name}{o.code ? ` (${o.code})` : ""}</option>)}
+            </Select>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Reset password modal */}
+      <Modal
+        open={!!resetTarget}
+        onClose={() => { setResetTarget(null); setNewPassword(""); }}
+        title={`Reset Password — ${resetTarget?.name || ""}`}
+        size="sm"
+        footer={<>
+          <Button variant="secondary" className="flex-1" onClick={() => { setResetTarget(null); setNewPassword(""); }}>Cancel</Button>
+          <Button className="flex-1" onClick={resetPassword} disabled={userBusy}>{userBusy ? "Saving..." : "Set Password"}</Button>
+        </>}
+      >
+        <p className="text-sm text-slate-500 dark:text-slate-400 mb-3">
+          Set a new password for <strong>{resetTarget?.email}</strong>. Share it with them — they can change it later from their profile.
+        </p>
+        <Label>New password</Label>
+        <Input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="At least 6 characters" autoComplete="new-password" />
+      </Modal>
+
+      {/* Delete user confirm */}
+      <Modal
+        open={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete User"
+        size="sm"
+        footer={<>
+          <Button variant="secondary" className="flex-1" onClick={() => setDeleteTarget(null)}>Cancel</Button>
+          <Button variant="danger" className="flex-1" onClick={deleteUser} disabled={userBusy}>{userBusy ? "Deleting..." : "Delete User"}</Button>
+        </>}
+      >
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          Delete <strong>{deleteTarget?.name}</strong> ({deleteTarget?.email}) from this tenant? This cannot be undone.
+        </p>
+      </Modal>
     </div>
   );
 }
