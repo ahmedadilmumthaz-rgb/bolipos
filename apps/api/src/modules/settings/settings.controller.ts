@@ -56,7 +56,9 @@ export class SettingsController {
 
   @Get("roles")
   getRoles() {
-    return ROLE_PERMISSIONS;
+    // platform_admin is a platform-level role — never assignable inside a tenant.
+    const { platform_admin, ...tenantRoles } = ROLE_PERMISSIONS;
+    return tenantRoles;
   }
 
   @Post("test-email")

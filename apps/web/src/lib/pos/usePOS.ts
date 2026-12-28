@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import {api} from "@/lib/api";
+import {api, cachedGet} from "@/lib/api";
 import {useToast} from "@/components/Toast";
 import {localDB} from "@/lib/db";
 import {socketClient} from "@/lib/socket";
@@ -92,7 +92,8 @@ export interface CartItem {
   qty: number;
   modifiers: { id: string; name: string; price: number }[];
   totalPrice: number;
-  tax: number; // per-unit tax amount
+  /** Explicit product tax rate (%); null means fall back to the store's configured rate. */
+  taxRate: number | null;
   note?: string;
   course?: string;
   seatNumber?: string;
@@ -113,11 +114,32 @@ export interface Waiter {
   name: string;
 }
 
+interface TaxSettings {
+  rate: number;
+  name: string;
+  inclusive: boolean;
+  regNo: string;
+}
+
+/**
+ * Product-specific tax rate. Returns:
+ * - 0 if the product is explicitly non-taxable
+ * - the product's own rate or tax-group rate when configured
+ * - null when the store's configured default rate should apply
+ */
+function productExplicitTaxRate(product: Product): number | null {
+  if (product.isTaxable === false) return 0;
+  if (product.tax && product.tax > 0) return Number(product.tax);
+  if (product.taxGroup) return Number(product.taxGroup.rate) || 0;
+  return null;
+}
+
 export function usePOS() {
   const {toast} = useToast();
   const [products, setProducts] = useState<Product[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [taxSettings, setTaxSettings] = useState<TaxSettings>({ rate: 0, name: "GST", inclusive: false, regNo: "" });
   const [saleLoading, setSaleLoading] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -166,9 +188,18 @@ export function usePOS() {
       api.get<ModifierGroup[]>("/modifiers/groups").catch(() => localDB.getModifierGroups()),
       api.get<Customer[]>("/customers").catch(() => localDB.getCustomers()),
       api.get<Waiter[]>("/waiters").catch(() => []),
+      cachedGet<any>("/settings").catch(() => ({})),
     ])
-      .then(([productsData, modifierGroups, customersData, waitersData]) => {
+      .then(([productsData, modifierGroups, customersData, waitersData, settingsData]) => {
         if (cancelled) return;
+        const gstRate = Number((settingsData as any)?.gstRate) || 0;
+        const defaultRate = Number((settingsData as any)?.defaultTaxRate) || 0;
+        setTaxSettings({
+          rate: gstRate > 0 ? gstRate : defaultRate,
+          name: ((settingsData as any)?.taxName || "GST").trim() || "GST",
+          inclusive: !!(settingsData as any)?.taxInclusivePricing,
+          regNo: (settingsData as any)?.gstRegNo || "",
+        });
         if (Array.isArray(productsData) && productsData.length > 0) {
           const groups = Array.isArray(modifierGroups) ? modifierGroups : [];
           setProducts(
@@ -244,8 +275,7 @@ export function usePOS() {
     const selectedMods = tempModifiers.flatMap((g) => g.selections);
     const modPrice = selectedMods.reduce((sum, m) => sum + m.price, 0);
     const totalPrice = product.sellingPrice + modPrice;
-
-    const unitTax = calcUnitTax(product);
+    const taxRate = productExplicitTaxRate(product);
     setCart((prev) => {
       const existing = prev.find(
         (c) =>
@@ -268,7 +298,7 @@ export function usePOS() {
           qty: 1,
           modifiers: selectedMods,
           totalPrice,
-          tax: unitTax,
+          taxRate,
         },
       ];
     });
@@ -285,7 +315,7 @@ export function usePOS() {
         openModifierModal(product);
         return;
       }
-      const unitTax = calcUnitTax(product);
+      const taxRate = productExplicitTaxRate(product);
       setCart((prev) => {
         const existing = prev.find((c) => c.productId === product.id);
         if (existing) {
@@ -308,7 +338,7 @@ export function usePOS() {
             qty: 1,
             modifiers: [],
             totalPrice: product.sellingPrice,
-            tax: unitTax,
+            taxRate,
           },
         ];
       });
@@ -319,7 +349,7 @@ export function usePOS() {
   const quickAddWithModifier = useCallback((product: Product, modifier: Modifier) => {
     const selectedMods = [{ id: modifier.id, name: modifier.name, price: modifier.price }];
     const totalPrice = product.sellingPrice + modifier.price;
-    const unitTax = calcUnitTax(product);
+    const taxRate = productExplicitTaxRate(product);
     setCart((prev) => {
       const existing = prev.find(
         (c) =>
@@ -342,17 +372,11 @@ export function usePOS() {
           qty: 1,
           modifiers: selectedMods,
           totalPrice,
-          tax: unitTax,
+          taxRate,
         },
       ];
     });
   }, []);
-
-  const calcUnitTax = (product: Product): number => {
-    if (product.isTaxable === false) return 0;
-    const rate = product.tax ?? product.taxGroup?.rate ?? 0;
-    return (rate / 100) * product.sellingPrice;
-  };
 
   const updateQty = useCallback((index: number, delta: number) => {
     setCart((prev) =>
@@ -392,7 +416,7 @@ export function usePOS() {
 
   const addToCartWithVariant = useCallback((product: Product, variant: Variant) => {
     const price = product.sellingPrice + variant.priceAdjustment;
-    const unitTax = calcUnitTax(product);
+    const taxRate = productExplicitTaxRate(product);
     setCart((prev) => {
       const key = `${product.id}-${variant.id}`;
       const existing = prev.find((c) => c.productId === key);
@@ -412,7 +436,7 @@ export function usePOS() {
           qty: 1,
           modifiers: [],
           totalPrice: price,
-          tax: unitTax,
+          taxRate,
         },
       ];
     });
@@ -420,9 +444,24 @@ export function usePOS() {
   }, []);
 
   const subtotal = cart.reduce((sum, c) => sum + c.totalPrice, 0);
-  const totalTax = cart.reduce((sum, c) => sum + c.tax * c.qty, 0);
-  const computedDiscount = discountType === "percent" ? subtotal * (discount / 100) : discount;
-  const grandTotal = Math.max(0, subtotal + totalTax - computedDiscount - redeemValue);
+  const computedDiscount = Math.min(subtotal, Math.max(0, discountType === "percent" ? subtotal * (discount / 100) : discount));
+  // Tax is computed on the discounted amount. The store's configured tax rate
+  // applies to every taxable product that doesn't define its own rate/group.
+  const taxableGross = Math.max(0, subtotal - computedDiscount);
+  const discountRatio = subtotal > 0 ? taxableGross / subtotal : 1;
+  let rawTax = 0;
+  for (const c of cart) {
+    const rate = c.taxRate ?? taxSettings.rate;
+    if (!rate) continue;
+    const line = c.totalPrice * discountRatio;
+    rawTax += taxSettings.inclusive ? (line * rate) / (100 + rate) : (line * rate) / 100;
+  }
+  const totalTax = Math.round((rawTax + Number.EPSILON) * 100) / 100;
+  // Inclusive pricing: tax is already part of the price, so don't add it again.
+  const grandTotal = Math.max(
+    0,
+    (taxSettings.inclusive ? subtotal : subtotal + totalTax) - computedDiscount - redeemValue
+  );
 
   // Broadcast cart to customer display via WebSocket
   useEffect(() => {
@@ -661,15 +700,18 @@ export function usePOS() {
 
   const loadHeldSale = useCallback((sale: HeldSale) => {
     setCart(
-      sale.items.map((item) => ({
-        productId: item.productId || "",
-        name: item.productName,
-        basePrice: item.unitPrice || (item.quantity > 0 ? item.totalPrice / item.quantity : 0),
-        qty: item.quantity,
-        modifiers: [],
-        totalPrice: item.totalPrice,
-        tax: 0, // per-item tax recalculated on next product lookup
-      }))
+      sale.items.map((item) => {
+        const product = products.find((p) => p.id === item.productId);
+        return {
+          productId: item.productId || "",
+          name: item.productName,
+          basePrice: item.unitPrice || (item.quantity > 0 ? item.totalPrice / item.quantity : 0),
+          qty: item.quantity,
+          modifiers: [],
+          totalPrice: item.totalPrice,
+          taxRate: product ? productExplicitTaxRate(product) : null,
+        };
+      })
     );
     setDiscount(sale.discount);
     setDiscountType("fixed");
@@ -678,7 +720,7 @@ export function usePOS() {
     }
     setHeldSaleId(sale.id);
     setShowHeldSales(false);
-  }, []);
+  }, [products]);
 
   const discardHeldSale = useCallback(async (id: string) => {
     try {
@@ -729,6 +771,9 @@ export function usePOS() {
     showDiscount,
     setShowDiscount,
     totalTax,
+    taxName: taxSettings.name,
+    taxInclusive: taxSettings.inclusive,
+    taxRate: taxSettings.rate,
     paymentMethod,
     setPaymentMethod,
     customers,

@@ -12,6 +12,8 @@ import * as crypto from "crypto";
 import { PrismaService } from "../../common/prisma.service";
 import { MailService } from "../../common/mail.service";
 import { generateUniqueOutletCode, seedOutletSettings, isSwitchableRole } from "../../common/outlet.util";
+import { isTenantRole } from "../../common/permissions";
+import { sendUserInviteEmail } from "../../common/user-invite";
 import { BUSINESS_PRESETS } from "../onboarding/onboarding.service";
 
 @Injectable()
@@ -335,22 +337,39 @@ export class AuthService {
     });
   }
 
-  async createUser(tenantId: string, data: { name: string; email: string; password: string; role: string; outletId?: string; permissions?: string }) {
+  async createUser(
+    tenantId: string,
+    data: { name: string; email: string; password: string; role: string; outletId?: string; permissions?: string },
+    addedById?: string,
+  ) {
+    const role = data.role || "cashier";
+    if (!isTenantRole(role)) throw new BadRequestException("Invalid role");
+    if (data.outletId) {
+      const outlet = await this.prisma.outlet.findFirst({ where: { id: data.outletId, tenantId } });
+      if (!outlet) throw new BadRequestException("Outlet not found in this store");
+    }
+    // Non-switchable roles are scoped to a single outlet — without one they can't sign in.
+    if (!isSwitchableRole(role) && !data.outletId) {
+      throw new BadRequestException("An outlet is required for this role");
+    }
     const existing = await this.prisma.user.findFirst({ where: { email: data.email, tenantId } });
     if (existing) throw new ConflictException("Email already in use for this store");
     const hashed = await bcrypt.hash(data.password, 12);
-    return this.prisma.user.create({
+    const user = await this.prisma.user.create({
       data: {
         tenantId,
         name: data.name,
         email: data.email,
         password: hashed,
-        role: data.role || "cashier",
+        role,
         permissions: data.permissions,
-        outletId: data.outletId,
+        outletId: data.outletId || null,
       },
       select: { id: true, name: true, email: true, role: true, permissions: true, outletId: true, isActive: true },
     });
+    // Send sign-in details (store name, store ID, outlet + code, who added them).
+    sendUserInviteEmail(this.prisma, this.mailService, tenantId, user, addedById).catch((err) => console.error("Failed to send user invite email:", err));
+    return user;
   }
 
   async updateUser(tenantId: string, id: string, data: { name?: string; email?: string; role?: string; permissions?: string; password?: string; isActive?: boolean; outletId?: string }) {
@@ -359,11 +378,35 @@ export class AuthService {
     const updateData: any = {};
     if (data.name !== undefined) updateData.name = data.name;
     if (data.email !== undefined) updateData.email = data.email;
-    if (data.role !== undefined) updateData.role = data.role;
+    if (data.role !== undefined) {
+      if (!isTenantRole(data.role)) throw new BadRequestException("Invalid role");
+      // Never allow removing the last administrator/owner of a store.
+      if (["administrator", "owner"].includes(user.role) && !["administrator", "owner"].includes(data.role)) {
+        const otherAdmins = await this.prisma.user.count({
+          where: { tenantId, role: { in: ["administrator", "owner"] }, id: { not: id } },
+        });
+        if (otherAdmins === 0) throw new BadRequestException("Cannot change the role of the last administrator");
+      }
+      updateData.role = data.role;
+    }
     if (data.permissions !== undefined) updateData.permissions = data.permissions;
     if (data.password !== undefined) updateData.password = await bcrypt.hash(data.password, 12);
     if (data.isActive !== undefined) updateData.isActive = data.isActive;
-    if (data.outletId !== undefined) updateData.outletId = data.outletId;
+    if (data.outletId !== undefined) {
+      if (data.outletId) {
+        const outlet = await this.prisma.outlet.findFirst({ where: { id: data.outletId, tenantId } });
+        if (!outlet) throw new BadRequestException("Outlet not found in this store");
+        updateData.outletId = data.outletId;
+      } else {
+        updateData.outletId = null;
+      }
+    }
+    // Non-switchable roles are scoped to a single outlet — without one they can't sign in.
+    const finalRole = data.role ?? user.role;
+    const finalOutletId = data.outletId !== undefined ? data.outletId || null : user.outletId;
+    if (!isSwitchableRole(finalRole) && !finalOutletId) {
+      throw new BadRequestException("An outlet is required for this role");
+    }
     return this.prisma.user.update({
       where: { id },
       data: updateData,
@@ -374,6 +417,12 @@ export class AuthService {
   async removeUser(tenantId: string, id: string) {
     const user = await this.prisma.user.findFirst({ where: { id, tenantId } });
     if (!user) throw new NotFoundException("User not found");
+    if (["administrator", "owner"].includes(user.role)) {
+      const otherAdmins = await this.prisma.user.count({
+        where: { tenantId, role: { in: ["administrator", "owner"] }, id: { not: id } },
+      });
+      if (otherAdmins === 0) throw new BadRequestException("Cannot delete the last administrator of this store");
+    }
     await this.prisma.user.delete({ where: { id } });
     return { message: "User deleted" };
   }
@@ -461,6 +510,8 @@ export class AuthService {
   async linkUser(tenantId: string, actorId: string, data: { email: string; role?: string }) {
     const email = data.email?.trim().toLowerCase();
     if (!email) throw new BadRequestException("Email is required");
+    const role = data.role || "manager";
+    if (!isTenantRole(role)) throw new BadRequestException("Invalid role");
 
     // Find a user row for this email that is NOT already in this store.
     const crossTenantUser = await this.prisma.user.findFirst({
@@ -480,13 +531,13 @@ export class AuthService {
     if (existingMember) return { message: "User is already linked to this store", alreadyMember: true };
 
     await this.prisma.tenantUser.create({
-      data: { userId: crossTenantUser.id, tenantId, role: data.role || "manager" },
+      data: { userId: crossTenantUser.id, tenantId, role },
     });
 
     return {
       message: `${crossTenantUser.name} can now access this store`,
       user: { id: crossTenantUser.id, name: crossTenantUser.name, email: crossTenantUser.email },
-      role: data.role || "manager",
+      role,
     };
   }
 }

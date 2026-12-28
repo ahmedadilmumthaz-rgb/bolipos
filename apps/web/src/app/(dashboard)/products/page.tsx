@@ -25,6 +25,10 @@ interface Product {
   isActive?: boolean;
   isTaxable?: boolean;
   tax?: number;
+  description?: string;
+  brandId?: string;
+  unitId?: string;
+  taxGroupId?: string;
 }
 
 interface ProductUnit {
@@ -83,11 +87,16 @@ export default function ProductsPage() {
     sku: "",
     barcode: "",
     image: "",
+    description: "",
     isActive: true,
     isTaxable: true,
     brandId: "",
+    brandName: "",
     unitId: "",
+    unitName: "",
+    categoryName: "",
     taxGroupId: "",
+    tax: 0,
     trackStock: false,
     type: "standard",
     fallbackColor: "",
@@ -100,8 +109,9 @@ export default function ProductsPage() {
     masterProductId: "",
   });
   const [businessMode, setBusinessMode] = useState<string>("retail");
+  const [search, setSearch] = useState("");
   const [barcodeLoading, setBarcodeLoading] = useState(false);
-  const [barcodeFound, setBarcodeFound] = useState<{ name: string; brand?: string; category?: string; imageUrl?: string } | null>(null);
+  const [barcodeFound, setBarcodeFound] = useState<{ name: string; brand?: string; category?: string; imageUrl?: string; details?: string[] } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [importLoading, setImportLoading] = useState(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -137,6 +147,8 @@ export default function ProductsPage() {
   useEffect(() => {
     if (editing) loadUnits(editing.id); else setProductUnits([]);
   }, [editing, loadUnits]);
+
+  useEffect(() => { setPage(1); }, [search, showArchived]);
 
   const addUnit = async () => {
     if (!editing || !unitDraft.name.trim()) { toast("Unit name is required", "error"); return; }
@@ -232,17 +244,22 @@ export default function ProductsPage() {
   const resetForm = () => ({
     name: "",
     categoryId: "",
+    categoryName: "",
     sellingPrice: 0,
     stock: 0,
     costPrice: 0,
     sku: "",
     barcode: "",
     image: "",
+    description: "",
     isActive: true,
     isTaxable: true,
     brandId: "",
+    brandName: "",
     unitId: "",
+    unitName: "",
     taxGroupId: "",
+    tax: 0,
     trackStock: false,
     type: "standard",
     fallbackColor: "",
@@ -267,9 +284,9 @@ export default function ProductsPage() {
       setShowForm(false);
       setEditing(null);
       toast(editing ? "Product updated!" : "Product created!", "success");
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to save product", err);
-      toast("Failed to save product", "error");
+      toast(err?.message || "Failed to save product", "error");
     }
   };
 
@@ -334,17 +351,22 @@ body{font-family:'Courier New',monospace;padding:20px}
     setForm({
       name: `${product.name} (Copy)`,
       categoryId: product.category?.id || "",
+      categoryName: "",
       sellingPrice: product.sellingPrice,
       stock: 0,
       costPrice: product.costPrice || 0,
       sku: product.sku ? `${product.sku}-COPY` : "",
       barcode: product.barcode || "",
       image: "",
+      description: "",
       isActive: true,
       isTaxable: product.isTaxable ?? true,
       brandId: (product as any).brandId || "",
+      brandName: "",
       unitId: (product as any).unitId || "",
+      unitName: "",
       taxGroupId: (product as any).taxGroupId || "",
+      tax: product.tax || 0,
       trackStock: product.trackStock,
       type: (product as any).type || "standard",
       fallbackColor: "",
@@ -360,17 +382,22 @@ body{font-family:'Courier New',monospace;padding:20px}
     setForm({
       name: product.name,
       categoryId: product.category?.id || "",
+      categoryName: "",
       sellingPrice: product.sellingPrice,
       stock: product.stock,
       costPrice: product.costPrice || 0,
       sku: product.sku || "",
       barcode: product.barcode || "",
       image: (product as any).image || "",
+      description: product.description || "",
       isActive: product.isActive ?? true,
       isTaxable: product.isTaxable ?? true,
       brandId: (product as any).brandId || "",
+      brandName: "",
       unitId: (product as any).unitId || "",
+      unitName: "",
       taxGroupId: (product as any).taxGroupId || "",
+      tax: product.tax || 0,
       trackStock: product.trackStock,
       type: (product as any).type || "standard",
       fallbackColor: (product as any).fallbackColor || "",
@@ -413,16 +440,53 @@ body{font-family:'Courier New',monospace;padding:20px}
     try {
       const gp = await api.get<any>(`/global-products/barcode/${encodeURIComponent(form.barcode.trim())}`);
       if (gp) {
-        const matchedBrand = brands.find((b) => b.name.toLowerCase() === (gp.brand || "").toLowerCase());
+        const lower = (v: any) => String(v || "").trim().toLowerCase();
+        const matchedCategory = gp.category ? categories.find((c) => lower(c.name) === lower(gp.category)) : undefined;
+        const matchedBrand = gp.brand ? brands.find((b) => lower(b.name) === lower(gp.brand)) : undefined;
+        const matchedUnit = gp.unit ? units.find((u: any) => lower(u.name) === lower(gp.unit)) : undefined;
+        const matchedTaxGroup = gp.taxRate != null && Number(gp.taxRate) > 0
+          ? taxGroups.find((t) => Number(t.rate) === Number(gp.taxRate))
+          : undefined;
+        const knownType = PRODUCT_TYPES.some((t) => t.key === gp.type) ? gp.type : undefined;
         setForm((prev) => ({
           ...prev,
           name: gp.name || prev.name,
-          categoryId: gp.category ? categories.find((c) => c.name === gp.category)?.id || prev.categoryId : prev.categoryId,
-          brandId: matchedBrand?.id || prev.brandId,
+          sku: gp.sku || prev.sku,
+          description: gp.description || prev.description,
+          // Category / brand / unit: link to an existing tenant record when the
+          // name matches; otherwise keep the name so the API creates it on save.
+          categoryId: gp.category ? (matchedCategory?.id || "") : prev.categoryId,
+          categoryName: gp.category && !matchedCategory ? gp.category : "",
+          brandId: gp.brand ? (matchedBrand?.id || "") : prev.brandId,
+          brandName: gp.brand && !matchedBrand ? gp.brand : "",
+          unitId: gp.unit ? (matchedUnit?.id || "") : prev.unitId,
+          unitName: gp.unit && !matchedUnit ? gp.unit : "",
+          taxGroupId: matchedTaxGroup ? matchedTaxGroup.id : (gp.taxRate != null ? "" : prev.taxGroupId),
+          tax: gp.taxRate != null && !matchedTaxGroup ? Number(gp.taxRate) : (matchedTaxGroup ? 0 : prev.tax),
           image: gp.imageUrl || prev.image,
           masterProductId: gp.id || prev.masterProductId,
+          type: knownType || prev.type,
+          sellingPrice: gp.sellingPrice != null && gp.sellingPrice > 0 ? Number(gp.sellingPrice) : prev.sellingPrice,
+          costPrice: gp.costPrice != null && gp.costPrice > 0 ? Number(gp.costPrice) : prev.costPrice,
+          trackStock: typeof gp.trackStock === "boolean" ? gp.trackStock : prev.trackStock,
+          isTaxable: typeof gp.isTaxable === "boolean" ? gp.isTaxable : prev.isTaxable,
+          reorderLevel: gp.reorderLevel != null ? Number(gp.reorderLevel) : prev.reorderLevel,
+          targetStock: gp.targetStock != null ? Number(gp.targetStock) : prev.targetStock,
+          minimumOrderQty: gp.minimumOrderQty != null ? Number(gp.minimumOrderQty) : prev.minimumOrderQty,
+          orderMultiple: gp.orderMultiple != null ? Number(gp.orderMultiple) : prev.orderMultiple,
+          tags: gp.tags || prev.tags,
+          fallbackColor: gp.fallbackColor || prev.fallbackColor,
         }));
-        setBarcodeFound({ name: gp.name, brand: gp.brand, category: gp.category, imageUrl: gp.imageUrl });
+        const details: string[] = [];
+        if (gp.sku) details.push("SKU");
+        if (gp.sellingPrice != null) details.push("Price");
+        if (gp.costPrice != null) details.push("Cost");
+        if (gp.unit) details.push("Unit");
+        if (gp.taxRate != null) details.push("Tax");
+        if (gp.type && gp.type !== "standard") details.push("Type");
+        if (gp.trackStock) details.push("Stock settings");
+        if (gp.tags) details.push("Tags");
+        setBarcodeFound({ name: gp.name, brand: gp.brand, category: gp.category, imageUrl: gp.imageUrl, details });
       } else {
         toast("No global product found for this barcode", "error");
       }
@@ -490,11 +554,18 @@ body{font-family:'Courier New',monospace;padding:20px}
 
   if (loading) return <p className="text-slate-500">Loading products...</p>;
 
-  const visibleProducts = showArchived
+  const query = search.trim().toLowerCase();
+  const visibleProducts = (showArchived
     ? products.filter((p) => p.isActive === false)
-    : products.filter((p) => p.isActive !== false);
+    : products.filter((p) => p.isActive !== false)
+  ).filter((p) => {
+    if (!query) return true;
+    return [p.name, p.sku, p.barcode, p.category?.name, (p as any).brand?.name, (p as any).tags]
+      .some((v) => String(v || "").toLowerCase().includes(query));
+  });
   const totalPages = Math.ceil(visibleProducts.length / pageSize);
-  const pageData = visibleProducts.slice((page - 1) * pageSize, page * pageSize);
+  const safePage = totalPages > 0 ? Math.min(page, totalPages) : 1;
+  const pageData = visibleProducts.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   return (
     <div>
@@ -543,6 +614,31 @@ body{font-family:'Courier New',monospace;padding:20px}
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <div className="relative flex-1 min-w-[240px] max-w-md">
+          <Input
+            type="text"
+            placeholder="Search products by name, SKU, barcode, category or brand..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pr-8"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-sm"
+              aria-label="Clear search"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+        <span className="text-sm text-slate-400 dark:text-slate-500">
+          {query ? `${visibleProducts.length} of ${products.length} products` : `${visibleProducts.length} products`}
+        </span>
+      </div>
+
       {showForm && (
         <Card className="mb-6">
           <CardBody>
@@ -586,14 +682,29 @@ body{font-family:'Courier New',monospace;padding:20px}
               <div>
                 <Label>Barcode</Label>
                 <div className="flex gap-2">
-                  <Input placeholder="Barcode" value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} />
-                  <Button type="button" variant="secondary" size="sm" onClick={handleBarcodeLookup} disabled={!form.barcode.trim() || barcodeLoading}>Lookup</Button>
+                  <Input
+                    placeholder="Barcode — press Enter or Lookup"
+                    value={form.barcode}
+                    onChange={(e) => setForm({ ...form, barcode: e.target.value })}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleBarcodeLookup(); } }}
+                  />
+                  <Button type="button" variant="secondary" size="sm" onClick={handleBarcodeLookup} disabled={!form.barcode.trim() || barcodeLoading}>{barcodeLoading ? "..." : "Lookup"}</Button>
                 </div>
               </div>
               {barcodeFound && (
                 <div className="md:col-span-4 bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 rounded-xl px-4 py-3 text-sm text-green-800 dark:text-green-400 flex items-center gap-3">
                   {barcodeFound.imageUrl && <img src={barcodeFound.imageUrl} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />}
-                  <div>Found: <strong>{barcodeFound.name}</strong>{barcodeFound.brand && <span> by {barcodeFound.brand}</span>}{barcodeFound.category && <span> · {barcodeFound.category}</span>}<span className="ml-2 text-xs bg-green-200 dark:bg-green-900 px-1.5 py-0.5 rounded">Linked to Master Catalog</span></div>
+                  <div>
+                    <div>Found: <strong>{barcodeFound.name}</strong>{barcodeFound.brand && <span> by {barcodeFound.brand}</span>}{barcodeFound.category && <span> · {barcodeFound.category}</span>}<span className="ml-2 text-xs bg-green-200 dark:bg-green-900 px-1.5 py-0.5 rounded">Form pre-filled from Global Catalog</span></div>
+                    {barcodeFound.details && barcodeFound.details.length > 0 && (
+                      <div className="text-xs mt-1 opacity-80">Populated: {barcodeFound.details.join(", ")}</div>
+                    )}
+                    {(form.categoryName || form.brandName || form.unitName) && (
+                      <div className="text-xs mt-1 opacity-80">
+                        Will be created on save: {[form.categoryName && `category "${form.categoryName}"`, form.brandName && `brand "${form.brandName}"`, form.unitName && `unit "${form.unitName}"`].filter(Boolean).join(", ")}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
               <Field><Input type="number" placeholder="Stock" value={form.stock || ""} onChange={(e) => setForm({ ...form, stock: Number(e.target.value) })} /></Field>
@@ -605,11 +716,20 @@ body{font-family:'Courier New',monospace;padding:20px}
                 </Select>
               </Field>
               <Field>
-                <Select value={form.taxGroupId} onChange={(e) => setForm({ ...form, taxGroupId: e.target.value })}>
+                <Label>Tax Group</Label>
+                <Select value={form.taxGroupId} onChange={(e) => setForm({ ...form, taxGroupId: e.target.value, tax: e.target.value ? 0 : form.tax })}>
                   <option value="">No tax group</option>
                   {taxGroups.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.rate}%)</option>)}
                 </Select>
               </Field>
+              <Field>
+                <Label>Tax Rate Override (%)</Label>
+                <Input type="number" step="0.01" min={0} placeholder="Use store rate" value={form.tax || ""} onChange={(e) => setForm({ ...form, tax: Number(e.target.value) })} disabled={!!form.taxGroupId} />
+              </Field>
+              <div className="md:col-span-2">
+                <Label>Description</Label>
+                <Input placeholder="Optional description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+              </div>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.trackStock} onChange={(e) => setForm({ ...form, trackStock: e.target.checked })} className="w-4 h-4 accent-sales" /> Track Stock</label>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isTaxable} onChange={(e) => setForm({ ...form, isTaxable: e.target.checked })} className="w-4 h-4 accent-sales" /> Taxable</label>
               {form.trackStock && (
@@ -913,7 +1033,7 @@ body{font-family:'Courier New',monospace;padding:20px}
 
       <iframe ref={frameRef} style={{ position: "absolute", width: 0, height: 0, border: "none" }} title="label-print-frame" />
 
-      <Pagination page={page} totalPages={totalPages} onPageChange={setPage} totalItems={visibleProducts.length} />
+      <Pagination page={safePage} totalPages={totalPages} onPageChange={setPage} totalItems={visibleProducts.length} />
 
       {/* ─── Variant Modal ──────────────────────────────────── */}
       <Modal

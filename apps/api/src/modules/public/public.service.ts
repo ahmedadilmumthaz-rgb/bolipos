@@ -5,6 +5,7 @@ import {
 } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma.service";
 import { applyProductOverrides, getProductOverrides, getSettingsForContext } from "../../common/outlet.util";
+import { getTaxConfig, productTaxRate, roundMoney } from "../../common/tax.util";
 import { EventsGateway } from "../../common/events.gateway";
 import { CreateBookingDto } from "./dto/create-booking.dto";
 
@@ -26,7 +27,7 @@ export class PublicService {
       where: { tenantId: invoice.tenantId },
     });
 
-    return { invoice, settings: { businessName: settings?.businessName, businessAddress: settings?.businessAddress, businessPhone: settings?.businessPhone, businessEmail: settings?.businessEmail, gstRegNo: settings?.gstRegNo, businessRegNo: settings?.businessRegNo, receiptLogo: settings?.receiptLogo, currency: settings?.currency || "MVR", defaultTerms: settings?.defaultTerms, publicNotes: settings?.publicNotes, documentFooter: settings?.documentFooter, documentShowQR: settings?.documentShowQR } };
+    return { invoice, settings: { businessName: settings?.businessName, businessAddress: settings?.businessAddress, businessPhone: settings?.businessPhone, businessEmail: settings?.businessEmail, gstRegNo: settings?.gstRegNo, businessRegNo: settings?.businessRegNo, taxName: settings?.taxName, gstRate: settings?.gstRate, defaultTaxRate: settings?.defaultTaxRate, taxInclusivePricing: settings?.taxInclusivePricing, receiptLogo: settings?.receiptLogo, currency: settings?.currency || "MVR", defaultTerms: settings?.defaultTerms, publicNotes: settings?.publicNotes, documentFooter: settings?.documentFooter, documentShowQR: settings?.documentShowQR } };
   }
 
   async getQuote(id: string) {
@@ -40,7 +41,7 @@ export class PublicService {
       where: { tenantId: quote.tenantId },
     });
 
-    return { quote, settings: { businessName: settings?.businessName, businessAddress: settings?.businessAddress, businessPhone: settings?.businessPhone, businessEmail: settings?.businessEmail, gstRegNo: settings?.gstRegNo, businessRegNo: settings?.businessRegNo, receiptLogo: settings?.receiptLogo, currency: settings?.currency || "MVR", defaultTerms: settings?.defaultTerms, publicNotes: settings?.publicNotes, documentFooter: settings?.documentFooter, documentShowQR: settings?.documentShowQR } };
+    return { quote, settings: { businessName: settings?.businessName, businessAddress: settings?.businessAddress, businessPhone: settings?.businessPhone, businessEmail: settings?.businessEmail, gstRegNo: settings?.gstRegNo, businessRegNo: settings?.businessRegNo, taxName: settings?.taxName, gstRate: settings?.gstRate, defaultTaxRate: settings?.defaultTaxRate, taxInclusivePricing: settings?.taxInclusivePricing, receiptLogo: settings?.receiptLogo, currency: settings?.currency || "MVR", defaultTerms: settings?.defaultTerms, publicNotes: settings?.publicNotes, documentFooter: settings?.documentFooter, documentShowQR: settings?.documentShowQR } };
   }
 
   async getReceipt(slug: string) {
@@ -58,6 +59,8 @@ export class PublicService {
       businessPhone: settings?.businessPhone || "",
       businessEmail: settings?.businessEmail || "",
       gstRegNo: settings?.gstRegNo || "",
+      taxName: settings?.taxName || "GST",
+      taxInclusivePricing: !!settings?.taxInclusivePricing,
       businessRegNo: settings?.businessRegNo || "",
       receiptHeader: settings?.receiptHeader || "",
       receiptFooter: settings?.receiptFooter || "",
@@ -143,12 +146,15 @@ export class PublicService {
     const productIds = [...new Set(body.items.map((i) => i.productId))];
     const products = await this.prisma.product.findMany({
       where: { id: { in: productIds }, tenantId: tenant.id },
+      include: { taxGroup: true },
     });
     const overrides = await getProductOverrides(this.prisma, tenant.id, table.outletId);
     applyProductOverrides(products as any, overrides);
     const productMap = new Map(products.map((p) => [p.id, p]));
+    const taxCfg = await getTaxConfig(this.prisma, tenant.id, table.outletId);
 
     let subtotal = 0;
+    let tax = 0;
     const saleItems: {
       productId: string;
       productName: string;
@@ -164,6 +170,8 @@ export class PublicService {
         throw new NotFoundException(`Product ${item.productId} not found`);
       const totalPrice = product.sellingPrice * item.quantity;
       subtotal += totalPrice;
+      const rate = productTaxRate(product as any, taxCfg.rate);
+      if (rate) tax += taxCfg.inclusive ? (totalPrice * rate) / (100 + rate) : (totalPrice * rate) / 100;
       saleItems.push({
         productId: product.id,
         productName: product.name,
@@ -174,8 +182,10 @@ export class PublicService {
       });
     }
 
-    const tax = 0;
-    const total = subtotal + tax;
+    subtotal = roundMoney(subtotal);
+    tax = roundMoney(tax);
+    // Inclusive prices already contain tax — never add it on top.
+    const total = roundMoney(taxCfg.inclusive ? subtotal : subtotal + tax);
 
     const sale = await this.prisma.sale.create({
       data: {

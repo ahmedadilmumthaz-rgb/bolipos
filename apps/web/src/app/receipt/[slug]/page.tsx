@@ -11,6 +11,10 @@ interface ReceiptData {
   receiptLogo: string;
   receiptColor: string;
   currency: string;
+  gstRegNo?: string;
+  businessRegNo?: string;
+  taxName?: string;
+  taxInclusivePricing?: boolean;
   sale: {
     id: string;
     receiptSlug: string;
@@ -63,7 +67,8 @@ export default function ReceiptPage() {
     );
   }
 
-  const { sale, businessName, receiptHeader, receiptFooter, receiptLogo, receiptColor, currency } = data;
+  const { sale, businessName, receiptHeader, receiptFooter, receiptLogo, receiptColor, currency, gstRegNo, businessRegNo } = data;
+  const taxName = (data.taxName || "GST").trim() || "GST";
   const color = receiptColor || "#6366f1";
   const date = new Date(sale.createdAt).toLocaleDateString("en-MV", {
     year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
@@ -93,6 +98,12 @@ export default function ReceiptPage() {
             )}
             {receiptHeader && (
               <p className="text-slate-500 text-sm mt-1">{receiptHeader}</p>
+            )}
+            {gstRegNo && (
+              <p className="text-slate-600 text-sm mt-1 font-semibold">{taxName} Reg No: {gstRegNo}</p>
+            )}
+            {businessRegNo && (
+              <p className="text-slate-500 text-xs mt-0.5">Reg No: {businessRegNo}</p>
             )}
           </div>
 
@@ -140,7 +151,7 @@ export default function ReceiptPage() {
             )}
             {sale.tax > 0 && (
               <div className="flex justify-between text-slate-500">
-                <span>Tax</span>
+                <span>{taxName}{data.taxInclusivePricing ? " (included)" : ""}</span>
                 <span className="font-mono">{currency} {sale.tax.toFixed(2)}</span>
               </div>
             )}

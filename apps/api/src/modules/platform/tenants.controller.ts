@@ -3,12 +3,14 @@ import { JwtService } from "@nestjs/jwt";
 import { AuthGuard } from "@nestjs/passport";
 import * as bcrypt from "bcrypt";
 import { Permissions } from "../../common/roles.guard";
-import { PERMISSIONS } from "../../common/permissions";
+import { PERMISSIONS, isTenantRole } from "../../common/permissions";
 import { PrismaService } from "../../common/prisma.service";
+import { MailService } from "../../common/mail.service";
 import { TenantStatsService } from "./tenant-stats.service";
 import { UpdateTenantDto } from "./dto/update-tenant.dto";
 import { AuthenticatedRequest } from "../../common/authenticated-request";
-import { generateUniqueOutletCode, seedOutletSettings } from "../../common/outlet.util";
+import { generateUniqueOutletCode, seedOutletSettings, isSwitchableRole } from "../../common/outlet.util";
+import { sendUserInviteEmail } from "../../common/user-invite";
 
 @Controller("platform/tenants")
 @UseGuards(AuthGuard("jwt"))
@@ -17,13 +19,18 @@ export class TenantsController {
     private prisma: PrismaService,
     private stats: TenantStatsService,
     private jwtService: JwtService,
+    private mailService: MailService,
   ) {}
 
   private async log(action: string, targetId: string, targetName: string, metadata: any, req: any) {
+    // The JWT payload carries no name — resolve it for readable audit logs.
+    const admin = req.user?.id
+      ? await this.prisma.user.findUnique({ where: { id: req.user.id }, select: { name: true } }).catch(() => null)
+      : null;
     await this.prisma.platformAuditLog.create({
       data: {
         adminId: req.user?.id,
-        adminName: req.user?.name || req.user?.id,
+        adminName: admin?.name || req.user?.name || req.user?.id || "system",
         action,
         targetId,
         targetName,
@@ -128,7 +135,7 @@ export class TenantsController {
     await seedOutletSettings(this.prisma, outlet.id, tenant.id).catch(() => {});
 
     // Optional initial admin user (the tenant cannot be logged into without a user)
-    let adminUser: { id: string; email: string } | null = null;
+    let adminUser: { id: string; email: string; name: string; role: string; outletId: string | null } | null = null;
     if (body.adminEmail?.trim() && body.adminPassword) {
       const email = body.adminEmail.trim().toLowerCase();
       if (body.adminPassword.length < 6) throw new BadRequestException("Admin password must be at least 6 characters");
@@ -143,9 +150,11 @@ export class TenantsController {
           outletId: outlet.id,
           emailVerified: true,
         },
-        select: { id: true, email: true },
+        select: { id: true, email: true, name: true, role: true, outletId: true },
       });
       adminUser = created;
+      sendUserInviteEmail(this.prisma, this.mailService, tenant.id, created, req.user?.id)
+        .catch((err) => console.error("Failed to send admin invite email:", err));
     }
 
     this.log("tenant_created", tenant.id, tenant.name, { slug, storeId, adminEmail: adminUser?.email || null }, req);
@@ -183,12 +192,18 @@ export class TenantsController {
     if (!tenant) throw new NotFoundException("Tenant not found");
     if (!body.name?.trim() || !body.email?.trim()) throw new BadRequestException("Name and email are required");
     if (!body.password || body.password.length < 6) throw new BadRequestException("Password must be at least 6 characters");
+    const role = body.role || "cashier";
+    if (!isTenantRole(role)) throw new BadRequestException("Invalid role");
     const email = body.email.trim().toLowerCase();
     const existing = await this.prisma.user.findFirst({ where: { tenantId: id, email } });
     if (existing) throw new ConflictException("Email already in use for this tenant");
     if (body.outletId) {
       const outlet = await this.prisma.outlet.findFirst({ where: { id: body.outletId, tenantId: id } });
       if (!outlet) throw new BadRequestException("Outlet does not belong to this tenant");
+    }
+    // Non-switchable roles are scoped to a single outlet — without one they can't sign in.
+    if (!isSwitchableRole(role) && !body.outletId) {
+      throw new BadRequestException("An outlet is required for this role");
     }
     const hashed = await bcrypt.hash(body.password, 12);
     const user = await this.prisma.user.create({
@@ -197,13 +212,14 @@ export class TenantsController {
         name: body.name.trim(),
         email,
         password: hashed,
-        role: body.role || "cashier",
+        role,
         outletId: body.outletId || null,
         emailVerified: true,
       },
       select: { id: true, name: true, email: true, role: true, isActive: true, outletId: true, createdAt: true },
     });
     this.log("tenant_user_created", id, tenant.name, { userId: user.id, email, role: user.role }, req);
+    sendUserInviteEmail(this.prisma, this.mailService, id, user, req.user?.id).catch((err) => console.error("Failed to send user invite email:", err));
     return user;
   }
 
@@ -230,7 +246,15 @@ export class TenantsController {
       }
       data.email = email;
     }
-    if (body.role !== undefined) data.role = body.role;
+    if (body.role !== undefined) {
+      if (!isTenantRole(body.role)) throw new BadRequestException("Invalid role");
+      // Never allow removing the last administrator/owner of the tenant.
+      if (["administrator", "owner"].includes(user.role) && !["administrator", "owner"].includes(body.role)) {
+        const otherAdmins = await this.prisma.user.count({ where: { tenantId: id, role: { in: ["administrator", "owner"] }, id: { not: userId } } });
+        if (otherAdmins === 0) throw new BadRequestException("Cannot change the role of the last administrator of this tenant");
+      }
+      data.role = body.role;
+    }
     if (body.isActive !== undefined) data.isActive = body.isActive;
     if (body.outletId !== undefined) {
       if (body.outletId) {
@@ -238,6 +262,12 @@ export class TenantsController {
         if (!outlet) throw new BadRequestException("Outlet does not belong to this tenant");
       }
       data.outletId = body.outletId || null;
+    }
+    // Non-switchable roles are scoped to a single outlet — without one they can't sign in.
+    const finalRole = body.role ?? user.role;
+    const finalOutletId = body.outletId !== undefined ? body.outletId || null : user.outletId;
+    if (!isSwitchableRole(finalRole) && !finalOutletId) {
+      throw new BadRequestException("An outlet is required for this role");
     }
     if (body.password) {
       if (body.password.length < 6) throw new BadRequestException("Password must be at least 6 characters");

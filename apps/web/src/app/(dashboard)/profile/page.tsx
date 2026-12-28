@@ -17,7 +17,6 @@ const ALL_PERMISSION_LABELS: Record<string, string> = {
   can_manage_users: "Manage Users",
   can_manage_settings: "Manage Settings",
   can_view_accounting: "View Accounting",
-  can_manage_global_catalog: "Manage Global Catalog",
   can_manage_platform: "Manage Platform",
 };
 

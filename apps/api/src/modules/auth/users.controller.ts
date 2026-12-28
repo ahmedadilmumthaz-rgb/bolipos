@@ -26,7 +26,7 @@ export class UsersController {
   @UseGuards(AuthGuard("jwt"), TenantGuard, RolesGuard)
   @Roles("administrator", "owner")
   create(@Body() body: { name: string; email: string; password: string; role: string; outletId?: string }, @Req() req: AuthenticatedRequest) {
-    return this.authService.createUser(req.tenantId, body);
+    return this.authService.createUser(req.tenantId, body, req.user.id);
   }
 
   @Put("users/:id")

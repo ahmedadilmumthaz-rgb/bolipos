@@ -103,12 +103,11 @@ const ALL_PERMISSIONS = [
   { key: "can_manage_users", label: "Manage Users" },
   { key: "can_manage_settings", label: "Manage Settings" },
   { key: "can_view_accounting", label: "View Accounting" },
-  { key: "can_manage_global_catalog", label: "Manage Global Catalog" },
 ];
 
 const ROLE_DEFAULTS: Record<string, string[]> = {
   administrator: ALL_PERMISSIONS.map((p) => p.key),
-  owner: ALL_PERMISSIONS.map((p) => p.key).filter((k) => k !== "can_manage_global_catalog"),
+  owner: ALL_PERMISSIONS.map((p) => p.key),
   manager: ["can_refund", "can_void", "can_discount", "can_view_reports", "can_adjust_inventory", "can_verify_payments", "can_view_accounting"],
   supervisor: ["can_refund", "can_void", "can_discount", "can_view_reports"],
   cashier: ["can_discount"],
@@ -185,6 +184,11 @@ export default function SettingsPage() {
   });
 
   const businessMode = watch("businessMode");
+  const pvTaxRate = Number(watch("gstRate")) || Number(watch("defaultTaxRate")) || 0;
+  const pvInclusive = !!watch("taxInclusivePricing");
+  const pvTaxName = (watch("taxName") || "GST").trim() || "GST";
+  const pvTax = pvInclusive ? (10 * pvTaxRate) / (100 + pvTaxRate) : (10 * pvTaxRate) / 100;
+  const pvTotal = pvInclusive ? 10 : 10 + pvTax;
 
   useEffect(() => {
     Promise.all([
@@ -348,10 +352,6 @@ export default function SettingsPage() {
                   <Select {...register("currency")} className="flex-1">
                     {CURRENCIES.map((c) => (<option key={c.value} value={c.value}>{c.label}</option>))}
                   </Select>
-                </div>
-                <div className="flex items-center gap-4 py-3">
-                  <label className="text-sm text-slate-500 w-32 shrink-0">Tax Rate (%)</label>
-                  <Input type="number" step="0.01" {...register("defaultTaxRate")} className="flex-1" />
                 </div>
                 <div className="flex items-center gap-4 py-3">
                   <label className="text-sm text-slate-500 w-32 shrink-0">Timezone</label>
@@ -641,12 +641,14 @@ export default function SettingsPage() {
                   {receiptLogo && <img src={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}${receiptLogo}`} alt="" className="mx-auto max-h-10 mb-2" />}
                   {watch("businessName") && <p className="font-bold text-base">{watch("businessName")}</p>}
                   {watch("receiptHeader") && <p className="font-bold" style={{ color: watch("receiptColor") || "#6366f1" }}>{watch("receiptHeader")}</p>}
+                  {String(watch("gstRegNo") || "").trim() && <p className="text-xs font-semibold text-slate-500">{pvTaxName} Reg No: {watch("gstRegNo")}</p>}
                   <p className="text-xs text-slate-400">01 Jan 2025, 12:00 PM</p>
                 </div>
                 <div className="flex justify-between"><span>1x Sample Item</span><span>MVR 10.00</span></div>
                 <div className="border-t border-dashed border-slate-300 pt-3 mt-3 space-y-1">
                   <div className="flex justify-between text-xs"><span>Subtotal</span><span>MVR 10.00</span></div>
-                  <div className="flex justify-between font-bold">Total<span style={{ color: watch("receiptColor") || "#6366f1" }}>MVR 10.00</span></div>
+                  {pvTax > 0 && <div className="flex justify-between text-xs"><span>{pvTaxName}{pvInclusive ? " (included)" : ""}</span><span>MVR {pvTax.toFixed(2)}</span></div>}
+                  <div className="flex justify-between font-bold">Total<span style={{ color: watch("receiptColor") || "#6366f1" }}>MVR {pvTotal.toFixed(2)}</span></div>
                 </div>
                 <div className="text-center text-xs text-slate-400 pt-3 border-t border-dashed border-slate-300 mt-3">
                   {watch("receiptFooter") || "Thank you!"}
@@ -675,14 +677,31 @@ export default function SettingsPage() {
                   <label className="text-sm text-slate-500 w-40 shrink-0">Registration No.</label>
                   <Input {...register("gstRegNo")} placeholder="e.g. AAAAA0000A" className="flex-1" />
                 </div>
-                <div className="flex items-center gap-4 py-3">
-                  <label className="text-sm text-slate-500 w-40 shrink-0">Inclusive Pricing</label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" {...register("taxInclusivePricing")} className="w-4 h-4 text-sales rounded" />
-                    <span className="text-sm">Prices shown include tax</span>
-                  </label>
+                <div className="flex items-start gap-4 py-3">
+                  <label className="text-sm text-slate-500 w-40 shrink-0 pt-0.5">Inclusive Pricing</label>
+                  <div>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" {...register("taxInclusivePricing")} className="w-4 h-4 text-sales rounded" />
+                      <span className="text-sm">Item prices already include tax</span>
+                    </label>
+                    <p className="text-xs text-slate-400 mt-1">
+                      {watch("taxInclusivePricing")
+                        ? "Tax is extracted from the item price (e.g. price 108 at 8% = 100 + 8 tax). The total stays the same."
+                        : "Tax is added on top of the item price (e.g. price 100 at 8% = 100 + 8 tax = 108 total)."}
+                    </p>
+                  </div>
                 </div>
+                {Number(watch("gstRate")) > 0 && !String(watch("gstRegNo") || "").trim() && (
+                  <div className="py-3">
+                    <p className="text-xs text-amber-600 dark:text-amber-400">
+                      Tax is set to {watch("gstRate")}% but no registration number is configured — add it above so it appears on receipts, invoices and quotations.
+                    </p>
+                  </div>
+                )}
               </div>
+              <p className="text-xs text-slate-400 mt-4">
+                Applies to POS sales and to invoices/quotations. The registration number is printed on receipts, invoices and quotations whenever it is set.
+              </p>
               </CardBody>
             </Card>
           </div>

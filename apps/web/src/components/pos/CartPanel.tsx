@@ -17,6 +17,8 @@ export interface CartPanelProps {
   showDiscount: boolean;
   setShowDiscount: (v: boolean) => void;
   totalTax: number;
+  taxName?: string;
+  taxInclusive?: boolean;
   customers: Customer[];
   selectedCustomer: Customer | null;
   setSelectedCustomer: (c: Customer | null) => void;
@@ -52,6 +54,8 @@ export default function CartPanel({
   discount,
   discountType,
   totalTax,
+  taxName,
+  taxInclusive,
   customers,
   selectedCustomer,
   setSelectedCustomer,
@@ -160,6 +164,8 @@ export default function CartPanel({
         <CartTotals
           subtotal={subtotal}
           totalTax={totalTax}
+          taxName={taxName}
+          taxInclusive={taxInclusive}
           discount={discount}
           discountType={discountType}
           grandTotal={grandTotal}

@@ -3,7 +3,7 @@ import { AuthGuard } from "@nestjs/passport";
 import { Permissions } from "../../common/roles.guard";
 import { PERMISSIONS } from "../../common/permissions";
 import { PrismaService } from "../../common/prisma.service";
-import { CreateMasterProductDto } from "./dto/update-tenant.dto";
+import { CreateMasterProductDto, UpdateMasterProductDto } from "./dto/update-tenant.dto";
 
 @Controller("platform/master-products")
 @UseGuards(AuthGuard("jwt"))
@@ -49,7 +49,7 @@ export class MasterCatalogController {
 
   @Put(":id")
   @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
-  async update(@Param("id") id: string, @Body() body: any) {
+  async update(@Param("id") id: string, @Body() body: UpdateMasterProductDto) {
     const existing = await this.prisma.masterProduct.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Product not found");
     return this.prisma.masterProduct.update({ where: { id }, data: body });

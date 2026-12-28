@@ -1,7 +1,6 @@
 import { Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards } from "@nestjs/common";
 import { AuthGuard } from "@nestjs/passport";
-import { Permissions, RolesGuard } from "../../common/roles.guard";
-import { PERMISSIONS } from "../../common/permissions";
+import { Roles, RolesGuard } from "../../common/roles.guard";
 import { PrismaService } from "../../common/prisma.service";
 
 @Controller("global-products")
@@ -43,20 +42,24 @@ export class MasterProductsController {
     return this.prisma.masterProduct.findUnique({ where: { id } });
   }
 
+  // The global catalogue is curated by platform admins only. Tenant users may
+  // read/lookup products but must never create, edit or delete them.
   @Post()
-  @Permissions(PERMISSIONS.CAN_MANAGE_GLOBAL_CATALOG)
+  @Roles("platform_admin")
   create(@Body() body: any) {
-    return this.prisma.masterProduct.create({ data: body });
+    const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...data } = body || {};
+    return this.prisma.masterProduct.create({ data });
   }
 
   @Put(":id")
-  @Permissions(PERMISSIONS.CAN_MANAGE_GLOBAL_CATALOG)
+  @Roles("platform_admin")
   update(@Param("id") id: string, @Body() body: any) {
-    return this.prisma.masterProduct.update({ where: { id }, data: body });
+    const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...data } = body || {};
+    return this.prisma.masterProduct.update({ where: { id }, data });
   }
 
   @Delete(":id")
-  @Permissions(PERMISSIONS.CAN_MANAGE_GLOBAL_CATALOG)
+  @Roles("platform_admin")
   delete(@Param("id") id: string) {
     return this.prisma.masterProduct.delete({ where: { id } });
   }

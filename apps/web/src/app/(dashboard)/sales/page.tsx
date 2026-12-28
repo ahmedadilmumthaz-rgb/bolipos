@@ -75,6 +75,8 @@ export default function SalesPage() {
           receiptFooter: raw.receiptFooter,
           receiptPaperSize: settingsRes.receiptPaperSize,
           gstRegNo: raw.gstRegNo,
+          taxName: raw.taxName || settingsRes.taxName,
+          taxInclusivePricing: raw.taxInclusivePricing ?? settingsRes.taxInclusivePricing,
           businessAddress: raw.businessAddress,
           businessPhone: raw.businessPhone,
           businessEmail: raw.businessEmail,

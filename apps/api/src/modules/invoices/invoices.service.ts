@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma.service";
 import { nextCounter } from "../../common/outlet.util";
+import { computeDocumentTaxes, getTaxConfig, loadProductTaxRates, roundMoney } from "../../common/tax.util";
 import { CreateInvoiceDto, CreateInvoiceFromSalesDto } from "./dto/invoice.dto";
 
 @Injectable()
@@ -32,9 +33,11 @@ export class InvoicesService {
 
   async create(tenantId: string, userId: string, data: CreateInvoiceDto, outletId?: string | null) {
     const invoiceNumber = await this.nextNumber(tenantId, outletId);
-    const subtotal = data.items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
-    const tax = data.tax ?? 0;
-    const total = subtotal + tax;
+    // Tax is computed server-side from the store's tax configuration (exclusive
+    // adds tax on top; inclusive extracts the tax already contained in prices).
+    const cfg = await getTaxConfig(this.prisma, tenantId, outletId);
+    const rates = await loadProductTaxRates(this.prisma, tenantId, data.items.map((i) => i.productId), cfg);
+    const { subtotal, tax, total } = computeDocumentTaxes(data.items, rates, cfg);
 
     return this.prisma.invoice.create({
       data: {
@@ -84,14 +87,17 @@ export class InvoicesService {
     }
 
     const items = Array.from(itemMap.values());
-    const subtotal = items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
+    const cfg = await getTaxConfig(this.prisma, tenantId, outletId ?? sales[0].outletId);
+    const rates = await loadProductTaxRates(this.prisma, tenantId, items.map((i) => i.productId), cfg);
+    const computed = computeDocumentTaxes(items, rates, cfg);
+    const { subtotal, tax } = computed;
 
     // Get customer payments
     const payments = await this.prisma.customerPayment.findMany({
       where: { tenantId, customerId: data.customerId },
     });
     const totalPayments = payments.reduce((s, p) => s + p.amount, 0);
-    const total = Math.max(0, subtotal - totalPayments);
+    const total = Math.max(0, roundMoney(computed.total - totalPayments));
 
     return this.prisma.invoice.create({
       data: {
@@ -101,7 +107,7 @@ export class InvoicesService {
         invoiceDate: new Date(),
         dueDate: data.dueDate ? new Date(data.dueDate) : undefined,
         subtotal,
-        tax: 0,
+        tax,
         total,
         notes: data.notes ? `${data.notes}\nPayments applied: MVR ${totalPayments.toFixed(2)}` : `Payments applied: MVR ${totalPayments.toFixed(2)}`,
         items: { create: items.map((i) => ({ ...i, totalPrice: i.quantity * i.unitPrice })) },

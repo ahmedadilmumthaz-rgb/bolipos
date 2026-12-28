@@ -4,7 +4,7 @@ import type { PrismaClient } from "@prisma/client";
 const OUTLET_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 /** Client surface used by the helpers — satisfied by PrismaService or a transaction client. */
-type SettingsClient = Pick<PrismaClient, "outletSettings" | "tenantSettings" | "outlet" | "productOutlet" | "product">;
+export type SettingsClient = Pick<PrismaClient, "outletSettings" | "tenantSettings" | "outlet" | "productOutlet" | "product">;
 
 /** Per-outlet product overrides keyed by productId. */
 export type ProductOverrides = Record<string, { sellingPrice: number | null; costPrice: number | null; stock: number | null }>;
@@ -80,7 +80,7 @@ export async function adjustOutletStock(
 }
 
 /** Roles allowed to switch between outlets (all others are scoped to an assigned outlet). */
-export const SWITCHABLE_ROLES = ["administrator", "owner"];
+export const SWITCHABLE_ROLES = ["administrator", "owner", "manager"];
 
 export function isSwitchableRole(role?: string | null): boolean {
   return !!role && SWITCHABLE_ROLES.includes(role);

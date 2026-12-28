@@ -37,7 +37,6 @@ const ALL_PERMISSIONS = [
   { key: "can_manage_users", label: "Manage Users" },
   { key: "can_manage_settings", label: "Manage Settings" },
   { key: "can_view_accounting", label: "View Accounting" },
-  { key: "can_manage_global_catalog", label: "Manage Global Catalog" },
 ];
 
 // Roles + per-role defaults come from the backend (`GET /settings/roles`),
@@ -58,7 +57,8 @@ export default function UsersPage() {
   const [permUser, setPermUser] = useState<UserItem | null>(null);
   const [permList, setPermList] = useState<string[]>([]);
   const [roleDefaults, setRoleDefaults] = useState<Record<string, string[]>>({});
-  const roles = Object.keys(roleDefaults).length ? Object.keys(roleDefaults) : FALLBACK_ROLES;
+  // platform_admin is a platform-level role — never assignable from a tenant.
+  const roles = (Object.keys(roleDefaults).length ? Object.keys(roleDefaults) : FALLBACK_ROLES).filter((r) => r !== "platform_admin");
 
   const fetchUsers = useCallback(() => {
     api.get<UserItem[]>("/users").then(setUsers).catch(() => {}).finally(() => setLoading(false));
@@ -88,8 +88,8 @@ export default function UsersPage() {
       setShowForm(false);
       setFormData({ name: "", email: "", password: "", role: "cashier", outletId: "" });
       fetchUsers();
-      toast("User created!", "success");
-    } catch { toast("Failed to create user", "error"); }
+      toast("User created! Sign-in details emailed to the user.", "success");
+    } catch (e) { toast((e as { message?: string })?.message || "Failed to create user", "error"); }
   };
 
   const handleUpdate = async (id: string, data: any) => {
@@ -97,13 +97,13 @@ export default function UsersPage() {
       await api.put(`/users/${id}`, data);
       fetchUsers();
       toast("User updated!", "success");
-    } catch { toast("Failed to update user", "error"); }
+    } catch (e) { toast((e as { message?: string })?.message || "Failed to update user", "error"); }
   };
 
   const handleDelete = async (id: string) => {
     if (!confirm("Delete this user?")) return;
     try { await api.delete(`/users/${id}`); fetchUsers(); toast("User deleted", "success"); }
-    catch { toast("Failed to delete user", "error"); }
+    catch (e) { toast((e as { message?: string })?.message || "Failed to delete user", "error"); }
   };
 
   const isAdmin = currentUser?.role === "administrator" || currentUser?.role === "owner";
@@ -225,7 +225,7 @@ export default function UsersPage() {
             {roles.map(r => <option key={r} value={r}>{r}</option>)}
           </Select>
           <Select value={formData.outletId} onChange={(e) => setFormData({ ...formData, outletId: e.target.value })}>
-            <option value="">All outlets (administrator/owner)</option>
+            <option value="">All outlets (administrator / owner / manager)</option>
             {outlets.map(o => <option key={o.id} value={o.id}>{o.name} ({o.code})</option>)}
           </Select>
         </div>

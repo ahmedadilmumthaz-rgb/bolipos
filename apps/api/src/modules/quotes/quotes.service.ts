@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma.service";
 import { nextCounter } from "../../common/outlet.util";
+import { computeDocumentTaxes, getTaxConfig, loadProductTaxRates } from "../../common/tax.util";
 import { CreateQuoteDto, UpdateQuoteDto } from "./dto/quote.dto";
 
 @Injectable()
@@ -32,9 +33,11 @@ export class QuotesService {
 
   async create(tenantId: string, data: CreateQuoteDto, outletId?: string | null) {
     const quoteNumber = await this.nextNumber(tenantId, outletId);
-    const subtotal = data.items.reduce((s, i) => s + i.quantity * i.unitPrice, 0);
-    const tax = data.tax ?? 0;
-    const total = subtotal + tax;
+    // Tax is computed server-side from the store's tax configuration (exclusive
+    // adds tax on top; inclusive extracts the tax already contained in prices).
+    const cfg = await getTaxConfig(this.prisma, tenantId, outletId);
+    const rates = await loadProductTaxRates(this.prisma, tenantId, data.items.map((i) => i.productId), cfg);
+    const { subtotal, tax, total } = computeDocumentTaxes(data.items, rates, cfg);
 
     return this.prisma.quote.create({
       data: {
@@ -61,7 +64,7 @@ export class QuotesService {
     });
   }
 
-  async update(id: string, tenantId: string, data: UpdateQuoteDto) {
+  async update(id: string, tenantId: string, data: UpdateQuoteDto, outletId?: string | null) {
     const existing = await this.prisma.quote.findFirst({ where: { id, tenantId } });
     if (!existing) throw new NotFoundException("Quote not found");
     if (existing.status !== "draft") throw new BadRequestException("Only draft quotes can be edited");
@@ -69,8 +72,14 @@ export class QuotesService {
     // Delete old items and recreate
     await this.prisma.quoteItem.deleteMany({ where: { quoteId: id } });
 
-    const subtotal = data.items ? data.items.reduce((s, i) => s + i.quantity * i.unitPrice, 0) : existing.subtotal;
-    const total = subtotal + existing.tax;
+    let subtotal = existing.subtotal;
+    let tax = existing.tax;
+    let total = existing.total;
+    if (data.items) {
+      const cfg = await getTaxConfig(this.prisma, tenantId, outletId);
+      const rates = await loadProductTaxRates(this.prisma, tenantId, data.items.map((i) => i.productId), cfg);
+      ({ subtotal, tax, total } = computeDocumentTaxes(data.items, rates, cfg));
+    }
 
     return this.prisma.quote.update({
       where: { id },
@@ -78,6 +87,7 @@ export class QuotesService {
         expiryDate: data.expiryDate ? new Date(data.expiryDate) : undefined,
         notes: data.notes,
         subtotal,
+        tax,
         total,
         items: data.items ? {
           create: data.items.map((i) => ({

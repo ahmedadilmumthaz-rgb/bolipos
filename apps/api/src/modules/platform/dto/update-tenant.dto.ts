@@ -1,4 +1,5 @@
-import { IsOptional, IsString, IsArray } from "class-validator";
+import { IsOptional, IsString, IsArray, IsNumber, IsBoolean, IsInt } from "class-validator";
+import { PartialType } from "@nestjs/mapped-types";
 
 export class UpdateTenantDto {
   @IsOptional() @IsString() name?: string;
@@ -23,4 +24,20 @@ export class CreateMasterProductDto {
   @IsOptional() @IsString() category?: string;
   @IsOptional() @IsString() imageUrl?: string;
   @IsOptional() @IsString() description?: string;
+  @IsOptional() @IsString() sku?: string;
+  @IsOptional() @IsString() type?: string;
+  @IsOptional() @IsString() unit?: string;
+  @IsOptional() @IsNumber() taxRate?: number;
+  @IsOptional() @IsNumber() sellingPrice?: number;
+  @IsOptional() @IsNumber() costPrice?: number;
+  @IsOptional() @IsBoolean() trackStock?: boolean;
+  @IsOptional() @IsBoolean() isTaxable?: boolean;
+  @IsOptional() @IsInt() reorderLevel?: number;
+  @IsOptional() @IsInt() targetStock?: number;
+  @IsOptional() @IsInt() minimumOrderQty?: number;
+  @IsOptional() @IsInt() orderMultiple?: number;
+  @IsOptional() @IsString() tags?: string;
+  @IsOptional() @IsString() fallbackColor?: string;
 }
+
+export class UpdateMasterProductDto extends PartialType(CreateMasterProductDto) {}

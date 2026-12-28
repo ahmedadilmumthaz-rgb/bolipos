@@ -24,6 +24,8 @@ export default function PublicReceiptPage() {
           receiptHeader: raw.receiptHeader,
           receiptFooter: raw.receiptFooter,
           gstRegNo: raw.gstRegNo,
+          taxName: raw.taxName,
+          taxInclusivePricing: raw.taxInclusivePricing,
           businessAddress: raw.businessAddress,
           businessPhone: raw.businessPhone,
           businessEmail: raw.businessEmail,

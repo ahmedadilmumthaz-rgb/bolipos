@@ -42,6 +42,8 @@ export default function PosCart({
   showDiscount,
   setShowDiscount,
   totalTax,
+  taxName,
+  taxInclusive,
   grandTotal,
   customers,
   selectedCustomer,
@@ -72,6 +74,8 @@ export default function PosCart({
         showDiscount={showDiscount}
         setShowDiscount={setShowDiscount}
         totalTax={totalTax}
+        taxName={taxName}
+        taxInclusive={taxInclusive}
         customers={customers}
         selectedCustomer={selectedCustomer}
       />
@@ -93,6 +97,8 @@ export default function PosCart({
           subtotal={subtotal}
           discount={discount}
           tax={totalTax}
+          taxName={taxName}
+          taxInclusive={taxInclusive}
           grandTotal={grandTotal}
           customers={customers}
           selectedCustomer={selectedCustomer}

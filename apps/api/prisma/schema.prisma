@@ -468,15 +468,30 @@ model ProductUnit {
 
 // ─── MasterProduct (shared catalog) ──────────────────────────
 model MasterProduct {
-  id          String   @id @default(cuid())
-  barcode     String   @unique
-  name        String
-  brand       String?
-  category    String?
-  imageUrl    String?
-  description String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id              String   @id @default(cuid())
+  barcode         String   @unique
+  name            String
+  brand           String?
+  category        String?
+  imageUrl        String?
+  description     String?
+  // Detailed product fields used to pre-fill the tenant Add Product form
+  sku             String?
+  type            String   @default("standard")
+  unit            String?
+  taxRate         Float?
+  sellingPrice    Float?
+  costPrice       Float?
+  trackStock      Boolean  @default(false)
+  isTaxable       Boolean  @default(true)
+  reorderLevel    Int?
+  targetStock     Int?
+  minimumOrderQty Int?
+  orderMultiple   Int?
+  tags            String?
+  fallbackColor   String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   overrides TenantProductOverride[]
   products  Product[]               @relation("MasterToTenantProduct")

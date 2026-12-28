@@ -30,7 +30,7 @@ export class QuotesController {
 
   @Put(":id")
   update(@Param("id") id: string, @Body() body: UpdateQuoteDto, @Req() req: AuthenticatedRequest) {
-    return this.quotesService.update(id, req.tenantId, body);
+    return this.quotesService.update(id, req.tenantId, body, req.outletId);
   }
 
   @Put(":id/status")

@@ -36,7 +36,7 @@ export class SettingsService {
         await seedOutletSettings(this.prisma, outletId, tenantId);
         settings = await this.prisma.outletSettings.findUnique({ where: { outletId } });
       }
-      return settings;
+      return this.sanitizeMailSettings(this.normalizeTaxRate(settings));
     }
     let settings = await this.prisma.tenantSettings.findUnique({
       where: { tenantId },
@@ -46,7 +46,27 @@ export class SettingsService {
         data: { tenantId },
       });
     }
-    return this.sanitizeMailSettings(settings);
+    return this.sanitizeMailSettings(this.normalizeTaxRate(settings));
+  }
+
+  /**
+   * Keep the two legacy tax-rate columns (gstRate + defaultTaxRate) aligned so
+   * the UI and any API consumer always see the same effective rate.
+   */
+  private normalizeTaxRate<T extends Record<string, any> | null>(settings: T): T {
+    if (!settings) return settings;
+    const gstRate = Number((settings as any).gstRate) || 0;
+    const defaultRate = Number((settings as any).defaultTaxRate) || 0;
+    const rate = gstRate > 0 ? gstRate : defaultRate;
+    return { ...(settings as any), gstRate: rate, defaultTaxRate: rate } as T;
+  }
+
+  private syncTaxRate(updateData: Record<string, any>) {
+    if (updateData.gstRate !== undefined) {
+      updateData.defaultTaxRate = updateData.gstRate;
+    } else if (updateData.defaultTaxRate !== undefined) {
+      updateData.gstRate = updateData.defaultTaxRate;
+    }
   }
 
   /**
@@ -72,6 +92,7 @@ export class SettingsService {
           updateData[key] = data[key];
         }
       }
+      this.syncTaxRate(updateData);
       return this.prisma.outletSettings.update({
         where: { outletId },
         data: updateData,
@@ -101,11 +122,12 @@ export class SettingsService {
       updateData.mailgunApiKey = encryptSecret(dto.mailgunApiKey);
     }
 
+    this.syncTaxRate(updateData);
     const updated = await this.prisma.tenantSettings.update({
       where: { tenantId },
       data: updateData,
     });
-    return this.sanitizeMailSettings(updated);
+    return this.sanitizeMailSettings(this.normalizeTaxRate(updated));
   }
 
   async exportData(tenantId: string) {

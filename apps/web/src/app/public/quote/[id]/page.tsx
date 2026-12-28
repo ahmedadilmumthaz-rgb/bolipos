@@ -38,6 +38,8 @@ export default function PublicQuotePage() {
   const q = data.quote;
   const settings = data.settings;
   const bizName = settings.businessName || "Business";
+  const taxLabel = (settings.taxName || "GST").trim() || "GST";
+  const taxRegLine = settings.gstRegNo ? `${taxLabel} Reg No: ${settings.gstRegNo}` : "";
   const logoUrl = settings.receiptLogo ? `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}${settings.receiptLogo}` : null;
   const showWatermark = q.status === "draft";
 
@@ -59,8 +61,8 @@ export default function PublicQuotePage() {
               {settings.businessAddress && <>{settings.businessAddress}<br /></>}
               {settings.businessPhone && <>{settings.businessPhone}<br /></>}
               {settings.businessEmail && <>{settings.businessEmail}<br /></>}
-              {settings.gstRegNo && <>GST: {settings.gstRegNo}</>}
-              {settings.businessRegNo && (settings.gstRegNo ? " · " : "") + "Reg: " + settings.businessRegNo}
+              {taxRegLine}
+              {settings.businessRegNo && (taxRegLine ? " · " : "") + "Reg: " + settings.businessRegNo}
             </p>
           </div>
           <div className="text-right">
@@ -77,7 +79,7 @@ export default function PublicQuotePage() {
         <div className="px-8 py-6 border-b border-gray-100">
           <p className="text-xs font-semibold text-sales uppercase tracking-wider mb-3">Bill To</p>
           <h3 className="text-lg font-semibold">{q.customer?.name || "Customer"}</h3>
-          <p className="text-sm text-slate-500">{q.customer?.phone || ""}{q.customer?.gstTin ? <><br />GST: {q.customer.gstTin}</> : ""}</p>
+          <p className="text-sm text-slate-500">{q.customer?.phone || ""}{q.customer?.gstTin ? <><br />{taxLabel}: {q.customer.gstTin}</> : ""}</p>
         </div>
 
         {/* Items */}
@@ -110,6 +112,10 @@ export default function PublicQuotePage() {
         <div className="px-8 py-6 border-b border-gray-100">
           <div className="flex justify-center">
             <div className="bg-sales-light border border-sales/20 rounded-xl p-6 text-center min-w-[280px]">
+              <div className="space-y-1 text-sm mb-3 pb-3 border-b border-sales/20">
+                <div className="flex justify-between"><span className="text-slate-500">Subtotal</span><span className="font-semibold">MVR {q.subtotal.toFixed(2)}</span></div>
+                {q.tax > 0 && <div className="flex justify-between"><span className="text-slate-500">{taxLabel}{settings.taxInclusivePricing ? " (included)" : ""}</span><span className="font-semibold">MVR {q.tax.toFixed(2)}</span></div>}
+              </div>
               <p className="text-xs font-medium text-slate-500 uppercase mb-2">Total Amount</p>
               <p className="text-3xl font-extrabold text-sales">MVR {q.total.toFixed(2)}</p>
               <p className="text-xs text-slate-400 italic mt-1">{numberToWords(q.total)}</p>

@@ -51,33 +51,50 @@ export class ProductsService {
     return applyProductOverrides([product as any], overrides)[0];
   }
 
-  async create(tenantId: string, data: any) {
-    const { categoryName, ...rest } = data;
-    let categoryId = rest.categoryId;
-    if (categoryName && !categoryId) {
+  /**
+   * Resolve optional name-based references (categoryName, brandName, unitName)
+   * to existing tenant records, creating them when missing. Explicit ids win.
+   */
+  private async resolveNamedRefs(tenantId: string, data: any) {
+    const { categoryName, brandName, unitName, ...rest } = data;
+    if (categoryName && !rest.categoryId) {
       let cat = await this.prisma.category.findFirst({ where: { tenantId, name: categoryName } });
-      if (!cat) {
-        cat = await this.prisma.category.create({ data: { tenantId, name: categoryName } });
-      }
-      categoryId = cat.id;
+      if (!cat) cat = await this.prisma.category.create({ data: { tenantId, name: categoryName } });
+      rest.categoryId = cat.id;
     }
-    for (const fk of ["brandId", "unitId", "taxGroupId"]) {
+    if (brandName && !rest.brandId) {
+      let brand = await this.prisma.brand.findFirst({ where: { tenantId, name: brandName } });
+      if (!brand) brand = await this.prisma.brand.create({ data: { tenantId, name: brandName } });
+      rest.brandId = brand.id;
+    }
+    if (unitName && !rest.unitId) {
+      let unit = await this.prisma.unit.findFirst({ where: { tenantId, name: unitName } });
+      if (!unit) unit = await this.prisma.unit.create({ data: { tenantId, name: unitName } });
+      rest.unitId = unit.id;
+    }
+    return rest;
+  }
+
+  async create(tenantId: string, data: any) {
+    const rest = await this.resolveNamedRefs(tenantId, data);
+    for (const fk of ["brandId", "unitId", "taxGroupId", "categoryId", "preferredSupplierId"]) {
       if (rest[fk] === "") rest[fk] = null;
     }
     return this.prisma.product.create({
-      data: { ...rest, categoryId, tenantId },
+      data: { ...rest, tenantId },
       include: { category: true, brand: true, unit: true, taxGroup: true, variants: true },
     });
   }
 
   async update(id: string, tenantId: string, data: UpdateProductDto) {
     await this.findOne(id, tenantId);
+    const rest = await this.resolveNamedRefs(tenantId, data as any);
     const updateData: any = {};
-    for (const key of Object.keys(data) as (keyof UpdateProductDto)[]) {
-      if (data[key] !== undefined) updateData[key] = data[key];
+    for (const key of Object.keys(rest) as (keyof UpdateProductDto)[]) {
+      if (rest[key] !== undefined) updateData[key] = rest[key];
     }
     // Convert empty string foreign keys to null to avoid FK constraint violations
-    for (const fk of ["brandId", "unitId", "taxGroupId", "categoryId"]) {
+    for (const fk of ["brandId", "unitId", "taxGroupId", "categoryId", "preferredSupplierId"]) {
       if (updateData[fk] === "") updateData[fk] = null;
     }
     return this.prisma.product.update({

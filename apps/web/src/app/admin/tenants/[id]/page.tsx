@@ -102,7 +102,7 @@ export default function TenantDetailPage() {
         role: userForm.role,
         outletId: userForm.outletId || undefined,
       });
-      toast("User added!", "success");
+      toast("User added! Sign-in details emailed to the user.", "success");
       setShowAddUser(false);
       setUserForm({ name: "", email: "", password: "", role: "cashier", outletId: "" });
       fetchData();

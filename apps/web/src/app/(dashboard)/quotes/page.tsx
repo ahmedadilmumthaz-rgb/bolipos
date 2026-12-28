@@ -101,6 +101,8 @@ export default function QuotesPage() {
 
     const customer = q.customer;
     const bizName = settings.businessName || "BoliPOS";
+    const taxLabel = (settings.taxName || "GST").trim() || "GST";
+    const taxRegLine = settings.gstRegNo ? `${taxLabel} Reg No: ${settings.gstRegNo}` : "";
     const defaultTerms = settings.defaultTerms || "";
     const docFooter = settings.documentFooter || "";
     const showLogo = settings.documentShowLogo !== false;
@@ -131,13 +133,13 @@ ${watermarkHtml}
 <div class="doc">
 <div class="header"><div class="company">
 <div class="logo-area">${logoUrl ? `<img src="${logoUrl}" class="logo-img" alt=""/>` : `<span class="logo-text">${bizName}</span>`}</div>
-<p>${bizAddr ? bizAddr + "<br>" : ""}${bizPhone ? bizPhone + "<br>" : ""}${bizEmail ? bizEmail + "<br>" : ""}${settings.gstRegNo ? `GST: ${settings.gstRegNo}` : ""}${bizRegNo ? `${settings.gstRegNo ? " · " : ""}Reg: ${bizRegNo}` : ""}</p></div>
+<p>${bizAddr ? bizAddr + "<br>" : ""}${bizPhone ? bizPhone + "<br>" : ""}${bizEmail ? bizEmail + "<br>" : ""}${taxRegLine}${bizRegNo ? `${taxRegLine ? " · " : ""}Reg: ${bizRegNo}` : ""}</p></div>
 <div class="doc-title"><h1>QUOTATION</h1>
 <div class="doc-meta"><span>Quote No</span><strong>${q.quoteNumber}</strong><span>Date</span><strong>${new Date(q.createdAt).toLocaleDateString()}</strong>${q.expiryDate ? `<span>Valid Until</span><strong>${new Date(q.expiryDate).toLocaleDateString()}</strong>` : ""}<span>Status</span><strong>${q.status.replace(/_/g, " ").replace(/\b\w/g, (c: string) => c.toUpperCase())}</strong></div></div></div>
 <div class="section"><div class="section-title">Bill To</div>
-<div class="customer"><h3>${customer?.name || "Customer"}</h3><p>${customer?.phone || ""}${customer?.gstTin ? `<br>GST: ${customer.gstTin}` : ""}</p></div></div>
+<div class="customer"><h3>${customer?.name || "Customer"}</h3><p>${customer?.phone || ""}${customer?.gstTin ? `<br>${taxLabel}: ${customer.gstTin}` : ""}</p></div></div>
 <div class="section"><table><thead><tr><th style="width:32px">#</th><th>Item</th><th style="width:48px;text-align:center">Qty</th><th style="width:100px;text-align:right">Unit Price</th><th style="width:100px;text-align:right">Total</th></tr></thead><tbody>${itemsHtml}</tbody></table>
-<div class="summary"><div class="card"><h4>Subtotal</h4><div class="line"><span>Amount</span><strong>${formatCurrency(q.subtotal)}</strong></div>${q.tax > 0 ? `<div class="line"><span>Tax</span><strong>${formatCurrency(q.tax)}</strong></div>` : ""}</div>
+<div class="summary"><div class="card"><h4>Subtotal</h4><div class="line"><span>Amount</span><strong>${formatCurrency(q.subtotal)}</strong></div>${q.tax > 0 ? `<div class="line"><span>${taxLabel}${settings.taxInclusivePricing ? " (included)" : ""}</span><strong>${formatCurrency(q.tax)}</strong></div>` : ""}</div>
 <div class="card total-card"><h5>TOTAL</h5><div class="grand-total">${formatCurrency(q.total)}</div>${amountWords}</div>
 ${settings.publicNotes ? `<div class="card"><h4>Payment</h4><p style="font-size:12px;color:var(--muted);white-space:pre-line;line-height:1.5">${settings.publicNotes.replace(/\n/g, "<br>")}</p></div>` : ""}</div></div>
 <div class="note-section">${q.notes ? `<p style="margin-bottom:8px">${q.notes.replace(/\n/g, "<br>")}</p>` : ""}${defaultTerms ? `<p style="color:var(--muted)">${defaultTerms.replace(/\n/g, "<br>")}</p>` : ""}</div>

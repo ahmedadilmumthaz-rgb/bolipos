@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsNumber, IsBoolean, IsArray, Min } from "class-validator";
+import { IsString, IsOptional, IsNumber, IsBoolean, IsArray, IsInt, Min } from "class-validator";
 
 export class CreateProductDto {
   @IsString()
@@ -89,4 +89,47 @@ export class CreateProductDto {
   @IsOptional()
   @IsString()
   masterProductId?: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  tax?: number;
+
+  @IsOptional()
+  @IsInt()
+  reorderLevel?: number;
+
+  @IsOptional()
+  @IsInt()
+  targetStock?: number;
+
+  @IsOptional()
+  @IsInt()
+  minimumOrderQty?: number;
+
+  @IsOptional()
+  @IsInt()
+  orderMultiple?: number;
+
+  @IsOptional()
+  @IsString()
+  preferredSupplierId?: string;
+
+  // Names used to find-or-create reference records on save (e.g. from global
+  // catalogue pre-fill) when the corresponding id is not yet selected.
+  @IsOptional()
+  @IsString()
+  categoryName?: string;
+
+  @IsOptional()
+  @IsString()
+  brandName?: string;
+
+  @IsOptional()
+  @IsString()
+  unitName?: string;
 }

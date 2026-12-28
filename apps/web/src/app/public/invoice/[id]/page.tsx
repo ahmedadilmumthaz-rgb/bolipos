@@ -38,6 +38,8 @@ export default function PublicInvoicePage() {
   const s = data.invoice;
   const settings = data.settings;
   const bizName = settings.businessName || "Business";
+  const taxLabel = (settings.taxName || "GST").trim() || "GST";
+  const taxRegLine = settings.gstRegNo ? `${taxLabel} Reg No: ${settings.gstRegNo}` : "";
   const logoUrl = settings.receiptLogo ? `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}${settings.receiptLogo}` : null;
   const showWatermark = s.status === "draft";
   const showAmountWords = true;
@@ -60,8 +62,8 @@ export default function PublicInvoicePage() {
               {settings.businessAddress && <>{settings.businessAddress}<br /></>}
               {settings.businessPhone && <>{settings.businessPhone}<br /></>}
               {settings.businessEmail && <>{settings.businessEmail}<br /></>}
-              {settings.gstRegNo && <>GST: {settings.gstRegNo}</>}
-              {settings.businessRegNo && (settings.gstRegNo ? " · " : "") + "Reg: " + settings.businessRegNo}
+              {taxRegLine}
+              {settings.businessRegNo && (taxRegLine ? " · " : "") + "Reg: " + settings.businessRegNo}
             </p>
           </div>
           <div className="text-right">
@@ -80,7 +82,7 @@ export default function PublicInvoicePage() {
         <div className="px-8 py-6 border-b border-gray-100">
           <p className="text-xs font-semibold text-sales uppercase tracking-wider mb-3">Bill To</p>
           <h3 className="text-lg font-semibold">{s.customer?.name || "Customer"}</h3>
-          <p className="text-sm text-slate-500">{s.customer?.phone || ""}{s.customer?.gstTin ? <><br />GST: {s.customer.gstTin}</> : ""}</p>
+          <p className="text-sm text-slate-500">{s.customer?.phone || ""}{s.customer?.gstTin ? <><br />{taxLabel}: {s.customer.gstTin}</> : ""}</p>
         </div>
 
         {/* Items */}
@@ -116,7 +118,7 @@ export default function PublicInvoicePage() {
               <h4 className="text-xs font-semibold text-slate-400 uppercase mb-3">Summary</h4>
               <div className="space-y-2">
                 <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal</span><span className="font-semibold">MVR {s.subtotal.toFixed(2)}</span></div>
-                {s.tax > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">Tax</span><span className="font-semibold">MVR {s.tax.toFixed(2)}</span></div>}
+                {s.tax > 0 && <div className="flex justify-between text-sm"><span className="text-slate-500">{taxLabel}{settings.taxInclusivePricing ? " (included)" : ""}</span><span className="font-semibold">MVR {s.tax.toFixed(2)}</span></div>}
               </div>
             </div>
             <div className="bg-sales-light border border-sales/20 rounded-xl p-5 text-center">

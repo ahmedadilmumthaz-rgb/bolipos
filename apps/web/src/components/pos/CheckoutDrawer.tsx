@@ -14,6 +14,8 @@ interface CheckoutDrawerProps {
   subtotal: number;
   discount: number;
   tax: number;
+  taxName?: string;
+  taxInclusive?: boolean;
   grandTotal: number;
   customers: Customer[];
   selectedCustomer: Customer | null;
@@ -34,6 +36,8 @@ export default function CheckoutDrawer({
   subtotal,
   discount,
   tax,
+  taxName,
+  taxInclusive,
   grandTotal,
   customers,
   selectedCustomer,
@@ -143,8 +147,8 @@ export default function CheckoutDrawer({
           )}
           {tax > 0 && (
             <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span>Tax</span>
-              <span>+{formatCurrency(tax)}</span>
+              <span>{taxName || "Tax"}{taxInclusive ? " (included)" : ""}</span>
+              <span>{taxInclusive ? "" : "+"}{formatCurrency(tax)}</span>
             </div>
           )}
           <div className="flex justify-between font-bold text-base border-t border-slate-300 dark:border-slate-600 pt-2">

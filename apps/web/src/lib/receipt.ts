@@ -10,6 +10,8 @@ interface ReceiptSettings {
   receiptColor?: string;
   currency?: string;
   gstRegNo?: string;
+  taxName?: string;
+  taxInclusivePricing?: boolean;
   businessAddress?: string;
   businessPhone?: string;
   businessEmail?: string;
@@ -36,13 +38,27 @@ export function generateModernReceiptHtml(settings: ReceiptSettings, data: Recei
   return generateA4Receipt(settings, data);
 }
 
+function taxLabelOf(settings: ReceiptSettings): string {
+  return (settings.taxName || "GST").trim() || "GST";
+}
+
+function taxLineLabel(settings: ReceiptSettings): string {
+  return `${taxLabelOf(settings)}${settings.taxInclusivePricing ? " (included)" : ""}`;
+}
+
+/** Tax registration line shown on every receipt when configured. */
+function taxRegistrationLine(settings: ReceiptSettings): string {
+  const reg = settings.gstRegNo?.trim();
+  return reg ? `${taxLabelOf(settings)} Reg No: ${reg}` : "";
+}
+
 function generateA4Receipt(settings: ReceiptSettings, data: ReceiptData): string {
   const currency = settings.currency || "MVR";
   const bizName = settings.businessName || "Receipt";
   const bizAddr = settings.businessAddress || "";
   const bizPhone = settings.businessPhone || "";
   const bizEmail = settings.businessEmail || "";
-  const gstReg = settings.gstRegNo || "";
+  const taxRegLine = taxRegistrationLine(settings);
   const bizRegNo = settings.businessRegNo || "";
   const logoUrl = settings.receiptLogo ? assetUrl(settings.receiptLogo) : null;
   const date = data.date || new Date().toLocaleString();
@@ -85,12 +101,12 @@ td{padding:10px 12px;border-bottom:1px solid var(--border);font-size:13px}
 <div class="doc">
 <div class="header"><div class="company">
 <div class="logo-area">${logoUrl ? `<img src="${logoUrl}" class="logo-img" alt=""/>` : `<span class="logo-text">${bizName}</span>`}</div>
-<p>${bizAddr ? bizAddr + "<br>" : ""}${bizPhone ? bizPhone + "<br>" : ""}${bizEmail ? bizEmail + "<br>" : ""}${gstReg ? `GST: ${gstReg}` : ""}${bizRegNo ? `${gstReg ? " · " : ""}Reg: ${bizRegNo}` : ""}</p></div>
+<p>${bizAddr ? bizAddr + "<br>" : ""}${bizPhone ? bizPhone + "<br>" : ""}${bizEmail ? bizEmail + "<br>" : ""}${taxRegLine}${bizRegNo ? `${taxRegLine ? " · " : ""}Reg: ${bizRegNo}` : ""}</p></div>
 <div class="doc-title"><h1>RECEIPT</h1>
 <div class="doc-meta"><span>Date</span><strong>${date}</strong>${data.saleId ? `<span>#</span><strong>${data.saleId.slice(0, 8).toUpperCase()}</strong>` : ""}</div></div></div>
 ${data.customerName ? `<div class="section"><div class="section-title">Customer</div><div class="customer"><h3>${data.customerName}</h3>${data.tableName ? `<p>Table: ${data.tableName}</p>` : ""}</div></div>` : ""}
 <div class="section"><table><thead><tr><th style="width:32px">#</th><th>Item</th><th style="width:48px;text-align:center">Qty</th><th style="width:100px;text-align:right">Total</th></tr></thead><tbody>${itemsHtml}</tbody></table>
-<div class="summary"><div class="card"><h4>Summary</h4><div class="line"><span>Subtotal</span><strong>${currency} ${data.subtotal.toFixed(2)}</strong></div>${data.discount > 0 ? `<div class="line"><span>Discount</span><strong style="color:#dc2626">-${currency} ${data.discount.toFixed(2)}</strong></div>` : ""}${data.tax > 0 ? `<div class="line"><span>Tax</span><strong>${currency} ${data.tax.toFixed(2)}</strong></div>` : ""}</div>
+<div class="summary"><div class="card"><h4>Summary</h4><div class="line"><span>Subtotal</span><strong>${currency} ${data.subtotal.toFixed(2)}</strong></div>${data.discount > 0 ? `<div class="line"><span>Discount</span><strong style="color:#dc2626">-${currency} ${data.discount.toFixed(2)}</strong></div>` : ""}${data.tax > 0 ? `<div class="line"><span>${taxLineLabel(settings)}</span><strong>${currency} ${data.tax.toFixed(2)}</strong></div>` : ""}</div>
 <div class="card total-card"><h5>TOTAL</h5><div class="grand-total">${currency} ${data.total.toFixed(2)}</div>${paidHtml}</div></div></div>
 ${settings.receiptFooter ? `<div class="footer"><p>${settings.receiptFooter}</p></div>` : `<div class="footer"><p>Thank you for your business!</p></div>`}
 </div></body></html>`;
@@ -99,6 +115,8 @@ ${settings.receiptFooter ? `<div class="footer"><p>${settings.receiptFooter}</p>
 function generateThermalReceipt(settings: ReceiptSettings, data: ReceiptData): string {
   const color = settings.receiptColor || "#4F46E5";
   const currency = settings.currency || "MVR";
+  const taxRegLine = taxRegistrationLine(settings);
+  const bizRegNo = settings.businessRegNo || "";
   const narrow = settings.receiptPaperSize === "58mm";
   const maxW = narrow ? "240px" : "300px";
   const fs = narrow ? "10px" : "12px";
@@ -137,6 +155,8 @@ td{padding:3px 0;vertical-align:top}
 ${logo ? `<img src="${logo}" alt=""/>` : ""}
 <div class="name">${settings.businessName || "Receipt"}</div>
 ${settings.receiptHeader ? `<div class="info" style="font-weight:600">${settings.receiptHeader}</div>` : ""}
+${taxRegLine ? `<div class="info" style="font-weight:600">${taxRegLine}</div>` : ""}
+${bizRegNo ? `<div class="info">Reg No: ${bizRegNo}</div>` : ""}
 <div class="info">${date}</div>
 ${data.saleId ? `<div class="info">#${data.saleId.slice(0, 8).toUpperCase()}</div>` : ""}
 ${data.customerName ? `<div class="info">${data.customerName}</div>` : ""}
@@ -149,7 +169,7 @@ ${data.tableName ? `<div class="info">Table: ${data.tableName}</div>` : ""}
 <div class="totals">
 <div class="line"><span>Subtotal</span><span>${currency} ${data.subtotal.toFixed(2)}</span></div>
 ${data.discount > 0 ? `<div class="line"><span>Discount</span><span style="color:#DC2626">-${currency} ${data.discount.toFixed(2)}</span></div>` : ""}
-${data.tax > 0 ? `<div class="line"><span>Tax</span><span>${currency} ${data.tax.toFixed(2)}</span></div>` : ""}
+${data.tax > 0 ? `<div class="line"><span>${taxLineLabel(settings)}</span><span>${currency} ${data.tax.toFixed(2)}</span></div>` : ""}
 <div class="grand"><span>Total</span><span>${currency} ${data.total.toFixed(2)}</span></div>
 </div>
 ${data.paymentMethod ? `<div style="text-align:center;font-size:${fs};color:#64748B;margin-top:4px">Paid via ${data.paymentMethod.replace(/_/g, " ")}</div>` : ""}

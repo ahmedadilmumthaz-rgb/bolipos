@@ -8,6 +8,8 @@ import {cn} from "@/lib/utils";
 export interface CartTotalsProps {
   subtotal: number;
   totalTax: number;
+  taxName?: string;
+  taxInclusive?: boolean;
   discount: number;
   discountType: "percent" | "fixed";
   grandTotal: number;
@@ -33,6 +35,8 @@ export interface CartTotalsProps {
 export default function CartTotals({
   subtotal,
   totalTax,
+  taxName,
+  taxInclusive,
   discount,
   discountType,
   grandTotal,
@@ -168,8 +172,8 @@ export default function CartTotals({
         )}
         {totalTax > 0 && (
           <div className="flex justify-between text-[13px] text-slate-500 dark:text-slate-400">
-            <span>Tax</span>
-            <span>+{formatCurrency(totalTax)}</span>
+            <span>{taxName || "Tax"}{taxInclusive ? " (included)" : ""}</span>
+            <span>{taxInclusive ? "" : "+"}{formatCurrency(totalTax)}</span>
           </div>
         )}
       </div>

@@ -16,8 +16,12 @@ export class TenantGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const user = request.user;
 
-    // Platform admin operates cross-tenant — skip tenant scoping
+    // Platform admin operates cross-tenant and has no outlet context. Scope any
+    // tenant-scoped lookup to its own platform tenant so services never receive
+    // an undefined tenantId (Prisma validation error).
     if (user?.role === "platform_admin") {
+      request.tenantId = user.tenantId;
+      request.outletId = undefined;
       return true;
     }
 
@@ -27,9 +31,13 @@ export class TenantGuard implements CanActivate {
 
     request.tenantId = user.tenantId;
 
-    // Admin/Owner may switch outlet context via X-Outlet-Id header
-    const headerOutletId = request.headers["x-outlet-id"];
-    if (headerOutletId) {
+    // Outlet context. The web client sends its current outlet as X-Outlet-Id.
+    // - Same as the user's own assigned outlet → always allowed (not a switch).
+    // - A different outlet → only switchable roles (administrator/owner/manager).
+    // - No header → the user's assigned outlet (null for switchable roles = all outlets).
+    const rawHeader = request.headers["x-outlet-id"];
+    const headerOutletId = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+    if (headerOutletId && headerOutletId !== user.outletId) {
       if (!isSwitchableRole(user?.role)) {
         throw new ForbiddenException("Your role cannot switch outlets");
       }
@@ -41,10 +49,9 @@ export class TenantGuard implements CanActivate {
         throw new ForbiddenException("Outlet not found in your store");
       }
       request.outletId = outlet.id;
-      return true;
+    } else {
+      request.outletId = user.outletId;
     }
-
-    request.outletId = user.outletId;
 
     // Plan-level feature enforcement (skip for platform admin).
     const module = moduleForPath(request.path || request.url?.split("?")[0] || "");

@@ -19,7 +19,7 @@ import StatusBar from "@/components/layout/StatusBar";
 import ShortcutsModal from "@/components/layout/ShortcutsModal";
 import Fab from "@/components/layout/Fab";
 
-const ALL_SIDEBAR_PERMS = ["can_refund", "can_void", "can_discount", "can_edit_price", "can_view_reports", "can_adjust_inventory", "can_verify_payments", "can_manage_users", "can_manage_settings", "can_view_accounting", "can_manage_global_catalog"];
+const ALL_SIDEBAR_PERMS = ["can_refund", "can_void", "can_discount", "can_edit_price", "can_view_reports", "can_adjust_inventory", "can_verify_payments", "can_manage_users", "can_manage_settings", "can_view_accounting"];
 
 const sidebarPermDefaults: Record<string, string[]> = {
   administrator: [...ALL_SIDEBAR_PERMS],

@@ -30,12 +30,22 @@ export const PERMISSIONS = {
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
 
+/** Roles that can be assigned to users inside a tenant (never platform_admin). */
+export const TENANT_ROLES = [
+  "administrator", "owner", "manager", "supervisor", "cashier", "waiter",
+  "kitchen_staff", "inventory_staff", "accountant", "auditor",
+] as const;
+
+export function isTenantRole(role?: string | null): boolean {
+  return !!role && (TENANT_ROLES as readonly string[]).includes(role);
+}
+
 const ALL = Object.values(PERMISSIONS);
 
 // Default permissions per role — can be overridden per user
 export const ROLE_PERMISSIONS: Record<string, Permission[]> = {
   platform_admin: ALL,
-  administrator: ALL.filter((p) => p !== PERMISSIONS.CAN_MANAGE_PLATFORM),
+  administrator: ALL.filter((p) => p !== PERMISSIONS.CAN_MANAGE_GLOBAL_CATALOG && p !== PERMISSIONS.CAN_MANAGE_PLATFORM),
   owner: ALL.filter((p) => p !== PERMISSIONS.CAN_MANAGE_GLOBAL_CATALOG && p !== PERMISSIONS.CAN_MANAGE_PLATFORM),
   manager: [
     PERMISSIONS.CAN_REFUND,

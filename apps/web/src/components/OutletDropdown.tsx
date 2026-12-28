@@ -7,7 +7,7 @@ import {api} from "@/lib/api";
 import {cachedGet} from "@/lib/api";
 import {useAuth} from "@/store/auth";
 
-const SWITCHABLE_ROLES = ["administrator", "owner"];
+const SWITCHABLE_ROLES = ["administrator", "owner", "manager"];
 
 interface Outlet {
   id: string; name: string; type: string; isActive: boolean;

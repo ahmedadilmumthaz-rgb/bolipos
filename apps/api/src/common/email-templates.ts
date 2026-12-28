@@ -41,6 +41,24 @@ export const DEFAULT_TEMPLATES: EmailTemplateDef[] = [
       <p style="text-align:center"><a href="{{verificationLink}}" class="btn">Verify Email Address</a></p>`),
   },
   {
+    key: "user-invite",
+    label: "User added (team invite)",
+    subject: "You've been added to {{storeName}} on BoliPOS",
+    html: layout("You've been added to BoliPOS", `
+      <h2>Hi {{name}},</h2>
+      <p><strong>{{addedBy}}</strong> has added you to <strong>{{storeName}}</strong> as <strong>{{role}}</strong>.</p>
+      <p>Use these details to sign in:</p>
+      <p>
+        Store name: <strong>{{storeName}}</strong><br/>
+        Store ID: <strong>{{storeId}}</strong><br/>
+        Outlet: <strong>{{outletName}}</strong><br/>
+        Outlet code: <strong>{{outletCode}}</strong><br/>
+        Email: <strong>{{email}}</strong>
+      </p>
+      <p style="text-align:center"><a href="{{loginUrl}}" class="btn">Sign in to BoliPOS</a></p>
+      <p>Use the password shared with you by {{addedBy}} to sign in.</p>`),
+  },
+  {
     key: "trial-started",
     label: "Trial started",
     subject: "Your {{trialDays}}-day trial has started",

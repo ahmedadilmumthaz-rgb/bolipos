@@ -124,6 +124,8 @@ export default function RestaurantPOSPage() {
     showDiscount: pos.showDiscount,
     setShowDiscount: pos.setShowDiscount,
     totalTax: pos.totalTax,
+    taxName: pos.taxName,
+    taxInclusive: pos.taxInclusive,
     customers: pos.customers,
     selectedCustomer: pos.selectedCustomer,
     setSelectedCustomer: pos.setSelectedCustomer,

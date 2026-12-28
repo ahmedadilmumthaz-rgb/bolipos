@@ -127,6 +127,7 @@ export default function PaymentVerification({
             </div>
             <div className="text-right">
               <h3 className="text-base font-extrabold text-sales">RECEIPT</h3>
+              {settings?.gstRegNo && <p className="text-xs text-slate-500 font-semibold">{(settings.taxName || "GST").trim() || "GST"} Reg No: {settings.gstRegNo}</p>}
               <p className="text-xs text-slate-400">{new Date().toLocaleString()}</p>
               {saleData.id && <p className="text-xs text-slate-400">#{saleData.id.slice(0, 8).toUpperCase()}</p>}
             </div>
@@ -175,7 +176,7 @@ export default function PaymentVerification({
               <div className="space-y-1">
                 <div className="flex justify-between text-xs"><span className="text-slate-500">Subtotal</span><span className="font-medium">{formatCurrency(saleData.subtotal)}</span></div>
                 {saleData.discount > 0 && <div className="flex justify-between text-xs"><span className="text-slate-500">Discount</span><span className="font-medium text-red-500">-{formatCurrency(saleData.discount)}</span></div>}
-                {saleData.tax > 0 && <div className="flex justify-between text-xs"><span className="text-slate-500">Tax</span><span className="font-medium">{formatCurrency(saleData.tax)}</span></div>}
+                {saleData.tax > 0 && <div className="flex justify-between text-xs"><span className="text-slate-500">{(settings?.taxName || "GST").trim() || "GST"}{settings?.taxInclusivePricing ? " (included)" : ""}</span><span className="font-medium">{formatCurrency(saleData.tax)}</span></div>}
               </div>
             </div>
             <div className="flex-1 bg-sales-light border border-sales/20 rounded-lg p-3 text-center">
