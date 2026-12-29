@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Camera } from "lucide-react";
 import {api} from "@/lib/api";
 import {useToast} from "@/components/Toast";
 import Pagination from "@/components/Pagination";
+import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import { Button, Card, CardBody, CardTitle, Label, Input, Textarea, Select, Modal, TableContainer, TableScroll, Table, THead, TBody, Tr, Th, Td, EmptyState } from "@/components/ui";
 
 const PAGE_SIZE = 20;
@@ -65,6 +67,7 @@ export default function AdminMasterCatalogPage() {
   const [editing, setEditing] = useState<any>(null);
   const [form, setForm] = useState<MasterForm>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [scannerFor, setScannerFor] = useState<null | "search" | "form">(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const [showBulkEdit, setShowBulkEdit] = useState(false);
@@ -287,9 +290,21 @@ export default function AdminMasterCatalogPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <Input type="text" placeholder="Search by name, barcode, SKU, brand, category, unit or tags..." value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="flex-1 min-w-[240px] max-w-md" />
+        <div className="flex items-center gap-2 flex-1 min-w-[240px] max-w-xl">
+          <Input type="text" placeholder="Search by name, barcode, SKU, brand, category, unit or tags..." value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="flex-1" />
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => setScannerFor("search")}
+            title="Scan barcode with camera"
+            className="shrink-0 h-10"
+          >
+            <Camera className="w-4 h-4" /> Scan
+          </Button>
+        </div>
         <span className="text-sm text-slate-400 dark:text-slate-500">{total} products</span>
         <div className="flex flex-wrap items-center gap-2 ml-auto">
           <a
@@ -324,7 +339,15 @@ export default function AdminMasterCatalogPage() {
 
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Basics</p>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
-              <div><Label>Barcode *</Label><Input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} /></div>
+              <div>
+                <Label>Barcode *</Label>
+                <div className="flex gap-2">
+                  <Input value={form.barcode} onChange={(e) => setForm({ ...form, barcode: e.target.value })} placeholder="Type or scan" />
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setScannerFor("form")} title="Scan barcode with camera" className="shrink-0">
+                    <Camera className="w-4 h-4" />
+                  </Button>
+                </div>
+              </div>
               <div className="md:col-span-2"><Label>Name *</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
               <div><Label>SKU</Label><Input value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></div>
               <div><Label>Brand</Label><Input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} /></div>
@@ -447,6 +470,22 @@ export default function AdminMasterCatalogPage() {
       </TableContainer>
 
       <Pagination page={safePage} totalPages={totalPages} onPageChange={setPage} totalItems={total} />
+
+      <BarcodeScannerModal
+        open={!!scannerFor}
+        title={scannerFor === "form" ? "Scan Barcode for Global Product" : "Scan Barcode to Search Master Catalog"}
+        onClose={() => setScannerFor(null)}
+        onDetected={(rawCode) => {
+          const code = rawCode.trim();
+          const target = scannerFor;
+          setScannerFor(null);
+          if (target === "form") {
+            setForm((prev) => ({ ...prev, barcode: code }));
+          } else {
+            setSearch(code);
+          }
+        }}
+      />
 
       {/* Bulk Edit Modal */}
       <Modal

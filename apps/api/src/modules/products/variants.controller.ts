@@ -5,6 +5,7 @@ import { PERMISSIONS } from "../../common/permissions";
 import { TenantGuard } from "../../common/tenant.guard";
 import { PrismaService } from "../../common/prisma.service";
 import { AuthenticatedRequest } from "../../common/authenticated-request";
+import { barcodesEquivalent, canonicalBarcode } from "../../common/barcode.util";
 import { CreateVariantDto } from "./dto/create-variant.dto";
 
 @Controller("variants")
@@ -12,7 +13,7 @@ import { CreateVariantDto } from "./dto/create-variant.dto";
 export class VariantsController {
   constructor(private prisma: PrismaService) {}
 
-  /** Variant barcodes share the tenant-wide barcode namespace with products. */
+  /** Variant barcodes share the tenant-wide barcode namespace with products (leading zeros ignored). */
   private async assertBarcodeAvailable(tenantId: string, barcode: string | null | undefined, excludeVariantId?: string): Promise<string | null> {
     const code = (barcode ?? "").trim();
     if (!code) return null;
@@ -23,6 +24,22 @@ export class VariantsController {
       select: { name: true },
     });
     if (variant) throw new ConflictException(`Barcode "${code}" is already used by variant "${variant.name}"`);
+
+    // Loose match ignoring leading zeros.
+    const canonical = canonicalBarcode(code);
+    const suffix = canonical === "0" ? "" : canonical;
+    const barcodeFilter = suffix ? { not: null, endsWith: suffix, mode: "insensitive" as const } : { not: null };
+    const [products, variants] = await Promise.all([
+      this.prisma.product.findMany({ where: { tenantId, barcode: barcodeFilter }, select: { name: true, barcode: true } }),
+      this.prisma.productVariant.findMany({
+        where: { tenantId, barcode: barcodeFilter, ...(excludeVariantId ? { id: { not: excludeVariantId } } : {}) },
+        select: { name: true, barcode: true },
+      }),
+    ]);
+    const p = products.find((x) => barcodesEquivalent(x.barcode, code));
+    if (p) throw new ConflictException(`Barcode "${code}" is already used by product "${p.name}"`);
+    const v = variants.find((x) => barcodesEquivalent(x.barcode, code));
+    if (v) throw new ConflictException(`Barcode "${code}" is already used by variant "${v.name}"`);
     return code;
   }
 

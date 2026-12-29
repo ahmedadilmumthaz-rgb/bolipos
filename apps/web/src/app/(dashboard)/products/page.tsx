@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState, useRef, useCallback } from "react";
-import { Banknote, Bookmark, Check, Download, FileSpreadsheet, Folder, Package } from "lucide-react";
+import { Banknote, Bookmark, Camera, Check, Download, FileSpreadsheet, Folder, Package } from "lucide-react";
 
 import {api, cachedGet} from "@/lib/api";
 import {useToast} from "@/components/Toast";
 import Pagination from "@/components/Pagination";
+import BarcodeScannerModal from "@/components/BarcodeScannerModal";
+import {barcodeMatchesQuery, barcodesMatch} from "@/lib/barcode";
 import {
   Button, Badge, Input, Select, Label, Modal, Card, CardBody, Field, EmptyState, Tabs, FilterChip,
   Table, TableScroll, TableContainer, THead, TBody, Tr, Th, Td,
@@ -120,6 +122,7 @@ export default function ProductsPage() {
   const [importApplying, setImportApplying] = useState<"merge" | "skip" | null>(null);
   const [barcodeTaken, setBarcodeTaken] = useState<{ usedBy: string; type: string } | null>(null);
   const [barcodeChecking, setBarcodeChecking] = useState(false);
+  const [scannerFor, setScannerFor] = useState<null | "search" | "form">(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [showBulkPrice, setShowBulkPrice] = useState(false);
   const [bulkCategory, setBulkCategory] = useState("");
@@ -464,12 +467,13 @@ body{font-family:'Courier New',monospace;padding:20px}
     } catch { toast("Failed to update product", "error"); }
   };
 
-  const handleBarcodeLookup = async () => {
-    if (!form.barcode.trim()) return;
+  const handleBarcodeLookup = async (override?: string) => {
+    const rawCode = (override ?? form.barcode).trim();
+    if (!rawCode) return;
     setBarcodeLoading(true);
     setBarcodeFound(null);
     try {
-      const gp = await api.get<any>(`/global-products/barcode/${encodeURIComponent(form.barcode.trim())}`);
+      const gp = await api.get<any>(`/global-products/barcode/${encodeURIComponent(rawCode)}`);
       if (gp) {
         const lower = (v: any) => String(v || "").trim().toLowerCase();
         const matchedCategory = gp.category ? categories.find((c) => lower(c.name) === lower(gp.category)) : undefined;
@@ -645,7 +649,8 @@ body{font-family:'Courier New',monospace;padding:20px}
     : products.filter((p) => p.isActive !== false)
   ).filter((p) => {
     if (!query) return true;
-    return [p.name, p.sku, p.barcode, p.category?.name, (p as any).brand?.name, (p as any).tags]
+    if (barcodeMatchesQuery(p.barcode, search)) return true;
+    return [p.name, p.sku, p.category?.name, (p as any).brand?.name, (p as any).tags]
       .some((v) => String(v || "").toLowerCase().includes(query));
   });
   const totalPages = Math.ceil(visibleProducts.length / pageSize);
@@ -691,24 +696,36 @@ body{font-family:'Courier New',monospace;padding:20px}
       </div>
 
       <div className="flex flex-wrap items-center gap-3 mb-4">
-        <div className="relative flex-1 min-w-[240px] max-w-md">
-          <Input
-            type="text"
-            placeholder="Search products by name, SKU, barcode, category or brand..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pr-8"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-sm"
-              aria-label="Clear search"
-            >
-              ✕
-            </button>
-          )}
+        <div className="flex items-center gap-2 flex-1 min-w-[240px] max-w-xl">
+          <div className="relative flex-1">
+            <Input
+              type="text"
+              placeholder="Search products by name, SKU, barcode, category or brand..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pr-8"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-sm"
+                aria-label="Clear search"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => setScannerFor("search")}
+            title="Scan barcode with camera"
+            className="shrink-0 h-10"
+          >
+            <Camera className="w-4 h-4" /> Scan
+          </Button>
         </div>
         <span className="text-sm text-slate-400 dark:text-slate-500">
           {query ? `${visibleProducts.length} of ${products.length} products` : `${visibleProducts.length} products`}
@@ -764,7 +781,8 @@ body{font-family:'Courier New',monospace;padding:20px}
                     onChange={(e) => setForm({ ...form, barcode: e.target.value })}
                     onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleBarcodeLookup(); } }}
                   />
-                  <Button type="button" variant="secondary" size="sm" onClick={handleBarcodeLookup} disabled={!form.barcode.trim() || barcodeLoading}>{barcodeLoading ? "..." : "Lookup"}</Button>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => handleBarcodeLookup()} disabled={!form.barcode.trim() || barcodeLoading}>{barcodeLoading ? "..." : "Lookup"}</Button>
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setScannerFor("form")} title="Scan barcode with camera"><Camera className="w-4 h-4" /></Button>
                 </div>
                 {barcodeTaken && (
                   <p className="text-xs text-red-600 dark:text-red-400 mt-1 font-medium">
@@ -1184,6 +1202,32 @@ body{font-family:'Courier New',monospace;padding:20px}
           </>
         )}
       </Modal>
+
+      <BarcodeScannerModal
+        open={!!scannerFor}
+        title={scannerFor === "form" ? "Scan Barcode for Product" : "Scan Barcode to Search Products"}
+        onClose={() => setScannerFor(null)}
+        onDetected={(rawCode) => {
+          const code = rawCode.trim();
+          const target = scannerFor;
+          setScannerFor(null);
+          if (target === "form") {
+            setForm((prev) => ({ ...prev, barcode: code }));
+            handleBarcodeLookup(code);
+            return;
+          }
+          setSearch(code);
+          const q = code.toLowerCase();
+          const match = products.find((p) =>
+            barcodesMatch(p.barcode, code) || (p.sku && p.sku.trim().toLowerCase() === q)
+          );
+          if (!match) {
+            toast(`No product found for barcode "${code}"`, "error");
+          } else if (match.isActive === false) {
+            setShowArchived(true);
+          }
+        }}
+      />
 
       <iframe ref={frameRef} style={{ position: "absolute", width: 0, height: 0, border: "none" }} title="label-print-frame" />
 

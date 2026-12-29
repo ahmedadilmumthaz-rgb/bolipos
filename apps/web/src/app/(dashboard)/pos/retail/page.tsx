@@ -15,6 +15,7 @@ import ProductGrid from "@/components/pos/ProductGrid";
 import HeldSalesPanel from "@/components/pos/HeldSalesPanel";
 import type {CartPanelProps} from "@/components/pos/CartPanel";
 import {api} from "@/lib/api";
+import {findProductByCode} from "@/lib/barcode";
 import { Button, Input, Modal, LoadingText } from "@/components/ui";
 
 export default function RetailPOSPage() {
@@ -37,8 +38,7 @@ export default function RetailPOSPage() {
       (decodedText: string) => {
         scanner.stop().catch(() => {});
         setShowScanner(false);
-        const q = decodedText.trim().toLowerCase();
-        const product = pos.products.find((p) => p.barcode?.toLowerCase() === q || p.sku?.toLowerCase() === q);
+        const product = findProductByCode(pos.products, decodedText);
         if (product) { pos.quickAdd(product); }
         else { setQuickCreate({ barcode: decodedText.trim() }); setQcForm({ name: "", sellingPrice: 0 }); }
       },

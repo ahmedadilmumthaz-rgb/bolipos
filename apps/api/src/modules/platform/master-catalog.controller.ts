@@ -9,6 +9,7 @@ import { Permissions } from "../../common/roles.guard";
 import { PERMISSIONS } from "../../common/permissions";
 import { PrismaService } from "../../common/prisma.service";
 import { parseCsvLine, toCsv } from "../../common/csv.util";
+import { barcodesEquivalent, canonicalBarcode, trimBarcode } from "../../common/barcode.util";
 import { CreateMasterProductDto, UpdateMasterProductDto } from "./dto/update-tenant.dto";
 
 const MASTER_PRODUCT_TYPES = ["standard", "variant", "serialized", "kit", "service", "raw_material", "digital"];
@@ -54,16 +55,24 @@ export class MasterCatalogController {
 
   private buildWhere(search?: string) {
     const where: any = {};
-    if (search) {
-      where.OR = [
-        { name: { contains: search, mode: "insensitive" } },
-        { barcode: { contains: search } },
-        { sku: { contains: search, mode: "insensitive" } },
-        { brand: { contains: search, mode: "insensitive" } },
-        { category: { contains: search, mode: "insensitive" } },
-        { unit: { contains: search, mode: "insensitive" } },
-        { tags: { contains: search, mode: "insensitive" } },
+    const term = (search || "").trim();
+    if (term) {
+      const or: any[] = [
+        { name: { contains: term, mode: "insensitive" } },
+        { barcode: { contains: term, mode: "insensitive" } },
+        { sku: { contains: term, mode: "insensitive" } },
+        { brand: { contains: term, mode: "insensitive" } },
+        { category: { contains: term, mode: "insensitive" } },
+        { unit: { contains: term, mode: "insensitive" } },
+        { tags: { contains: term, mode: "insensitive" } },
       ];
+      // Barcode scans may include leading zeros the stored barcode doesn't have
+      // (or vice versa) — also match the zero-stripped code.
+      const stripped = term.replace(/^0+/, "");
+      if (stripped && stripped !== term) {
+        or.push({ barcode: { contains: stripped, mode: "insensitive" } });
+      }
+      where.OR = or;
     }
     return where;
   }
@@ -113,13 +122,27 @@ export class MasterCatalogController {
     return product;
   }
 
+  /** Find a master product by barcode ignoring leading-zero padding. */
+  private async findLooseMasterProduct(barcode: string) {
+    const code = trimBarcode(barcode);
+    if (!code) return null;
+    const exact = await this.prisma.masterProduct.findUnique({ where: { barcode: code } });
+    if (exact) return exact;
+    const canonical = canonicalBarcode(code);
+    const suffix = canonical === "0" ? "" : canonical;
+    const candidates = await this.prisma.masterProduct.findMany({
+      where: suffix ? { barcode: { endsWith: suffix, mode: "insensitive" } } : {},
+    });
+    return candidates.find((p) => barcodesEquivalent(p.barcode, code)) || null;
+  }
+
   @Post()
   @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
   async create(@Body() body: CreateMasterProductDto) {
-    const barcode = body.barcode?.trim();
+    const barcode = trimBarcode(body.barcode);
     if (!barcode) throw new BadRequestException("Barcode is required");
-    const existing = await this.prisma.masterProduct.findUnique({ where: { barcode } });
-    if (existing) throw new BadRequestException(`Barcode "${barcode}" already exists in the master catalog`);
+    const existing = await this.findLooseMasterProduct(barcode);
+    if (existing) throw new BadRequestException(`Barcode "${barcode}" already exists in the master catalog ("${existing.name}")`);
     return this.prisma.masterProduct.create({ data: { ...body, barcode } });
   }
 
@@ -128,11 +151,16 @@ export class MasterCatalogController {
   async update(@Param("id") id: string, @Body() body: UpdateMasterProductDto) {
     const existing = await this.prisma.masterProduct.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException("Product not found");
-    if (body.barcode && body.barcode.trim() !== existing.barcode) {
-      const duplicate = await this.prisma.masterProduct.findUnique({ where: { barcode: body.barcode.trim() } });
-      if (duplicate) throw new BadRequestException(`Barcode "${body.barcode.trim()}" already exists in the master catalog`);
+    const barcode = body.barcode !== undefined ? trimBarcode(body.barcode) : "";
+    if (barcode && barcode !== existing.barcode) {
+      const duplicate = await this.findLooseMasterProduct(barcode);
+      if (duplicate && duplicate.id !== id) {
+        throw new BadRequestException(`Barcode "${barcode}" already exists in the master catalog ("${duplicate.name}")`);
+      }
     }
-    return this.prisma.masterProduct.update({ where: { id }, data: { ...body, ...(body.barcode ? { barcode: body.barcode.trim() } : {}) } });
+    const data: any = { ...body };
+    if (body.barcode !== undefined) data.barcode = barcode;
+    return this.prisma.masterProduct.update({ where: { id }, data });
   }
 
   @Delete(":id")
@@ -281,24 +309,23 @@ export class MasterCatalogController {
     }
 
     const action = duplicateAction === "merge" || duplicateAction === "skip" ? duplicateAction : undefined;
-    const barcodes = [...new Set(rows.map((r) => r.barcode))];
-    const existing = barcodes.length
-      ? await this.prisma.masterProduct.findMany({ where: { barcode: { in: barcodes } }, select: { id: true, name: true, barcode: true } })
-      : [];
+    // Duplicate detection ignores leading-zero padding so scanner-ready barcodes merge correctly.
+    const existing = await this.prisma.masterProduct.findMany({ select: { id: true, name: true, barcode: true } });
     const existingByBarcode = new Map<string, { id: string; name: string }>();
-    for (const p of existing) existingByBarcode.set(p.barcode, { id: p.id, name: p.name });
+    for (const p of existing) existingByBarcode.set(canonicalBarcode(p.barcode), { id: p.id, name: p.name });
 
     const firstRowByBarcode = new Map<string, { row: number; name: string }>();
     const duplicates: { row: number; barcode: string; name: string; existingName: string; reason: "exists" | "file"; duplicateOfRow?: number }[] = [];
     for (const row of rows) {
-      const ex = existingByBarcode.get(row.barcode);
+      const key = canonicalBarcode(row.barcode);
+      const ex = existingByBarcode.get(key);
       if (ex) {
         duplicates.push({ row: row.row, barcode: row.barcode, name: row.name, existingName: ex.name, reason: "exists" });
-      } else if (firstRowByBarcode.has(row.barcode)) {
-        const first = firstRowByBarcode.get(row.barcode)!;
+      } else if (firstRowByBarcode.has(key)) {
+        const first = firstRowByBarcode.get(key)!;
         duplicates.push({ row: row.row, barcode: row.barcode, name: row.name, existingName: first.name, reason: "file", duplicateOfRow: first.row });
       } else {
-        firstRowByBarcode.set(row.barcode, { row: row.row, name: row.name });
+        firstRowByBarcode.set(key, { row: row.row, name: row.name });
       }
     }
 
@@ -321,8 +348,9 @@ export class MasterCatalogController {
     };
 
     for (const row of rows) {
+      const key = canonicalBarcode(row.barcode);
       try {
-        const ex = existingByBarcode.get(row.barcode);
+        const ex = existingByBarcode.get(key);
         if (ex) {
           if (action === "skip") { report.skipped++; continue; }
           await this.prisma.masterProduct.update({ where: { id: ex.id }, data: fieldData(row) });
@@ -331,7 +359,7 @@ export class MasterCatalogController {
         }
         const created = await this.prisma.masterProduct.create({ data: { barcode: row.barcode, ...fieldData(row) } });
         report.created++;
-        existingByBarcode.set(row.barcode, { id: created.id, name: created.name });
+        existingByBarcode.set(key, { id: created.id, name: created.name });
       } catch (err: any) {
         report.errors.push({ row: row.row, message: err?.message || "Failed to import product" });
       }

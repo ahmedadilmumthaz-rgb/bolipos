@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ConflictException } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma.service";
 import { getProductOverrides, applyProductOverrides } from "../../common/outlet.util";
+import { barcodesEquivalent, canonicalBarcode } from "../../common/barcode.util";
 import { CreateProductDto } from "./dto/create-product.dto";
 import { UpdateProductDto } from "./dto/update-product.dto";
 
@@ -81,6 +82,55 @@ export class ProductsService {
   }
 
   /**
+   * Find who owns a barcode within a tenant (products + variants), tolerating
+   * leading-zero padding from hardware scanners (e.g. "00123" ↔ "123").
+   */
+  private async findBarcodeOwner(
+    tenantId: string,
+    barcode: string,
+    opts: { excludeProductId?: string; excludeVariantId?: string } = {},
+  ): Promise<{ type: "product" | "variant"; id: string; name: string } | null> {
+    const code = this.normalizeBarcode(barcode);
+    if (!code) return null;
+    const product = await this.prisma.product.findFirst({
+      where: { tenantId, barcode: code, ...(opts.excludeProductId ? { id: { not: opts.excludeProductId } } : {}) },
+      select: { id: true, name: true },
+    });
+    if (product) return { type: "product", ...product };
+    const variant = await this.prisma.productVariant.findFirst({
+      where: { tenantId, barcode: code, ...(opts.excludeVariantId ? { id: { not: opts.excludeVariantId } } : {}) },
+      select: { id: true, name: true },
+    });
+    if (variant) return { type: "variant", ...variant };
+
+    const canonical = canonicalBarcode(code);
+    const suffix = canonical === "0" ? "" : canonical;
+    const [productCandidates, variantCandidates] = await Promise.all([
+      this.prisma.product.findMany({
+        where: {
+          tenantId,
+          barcode: suffix ? { not: null, endsWith: suffix, mode: "insensitive" } : { not: null },
+          ...(opts.excludeProductId ? { id: { not: opts.excludeProductId } } : {}),
+        },
+        select: { id: true, name: true, barcode: true },
+      }),
+      this.prisma.productVariant.findMany({
+        where: {
+          tenantId,
+          barcode: suffix ? { not: null, endsWith: suffix, mode: "insensitive" } : { not: null },
+          ...(opts.excludeVariantId ? { id: { not: opts.excludeVariantId } } : {}),
+        },
+        select: { id: true, name: true, barcode: true },
+      }),
+    ]);
+    const looseProduct = productCandidates.find((p) => barcodesEquivalent(p.barcode, code));
+    if (looseProduct) return { type: "product", id: looseProduct.id, name: looseProduct.name };
+    const looseVariant = variantCandidates.find((v) => barcodesEquivalent(v.barcode, code));
+    if (looseVariant) return { type: "variant", id: looseVariant.id, name: looseVariant.name };
+    return null;
+  }
+
+  /**
    * Barcodes must be unique within a tenant across both products and variants.
    * Throws a 409 with a human-readable message when the barcode is already used.
    */
@@ -91,19 +141,9 @@ export class ProductsService {
   ): Promise<string | null> {
     const code = this.normalizeBarcode(barcode);
     if (!code) return null;
-    const product = await this.prisma.product.findFirst({
-      where: { tenantId, barcode: code, ...(opts.excludeProductId ? { id: { not: opts.excludeProductId } } : {}) },
-      select: { id: true, name: true },
-    });
-    if (product) {
-      throw new ConflictException(`Barcode "${code}" is already used by product "${product.name}"`);
-    }
-    const variant = await this.prisma.productVariant.findFirst({
-      where: { tenantId, barcode: code, ...(opts.excludeVariantId ? { id: { not: opts.excludeVariantId } } : {}) },
-      select: { id: true, name: true },
-    });
-    if (variant) {
-      throw new ConflictException(`Barcode "${code}" is already used by variant "${variant.name}"`);
+    const owner = await this.findBarcodeOwner(tenantId, code, opts);
+    if (owner) {
+      throw new ConflictException(`Barcode "${code}" is already used by ${owner.type} "${owner.name}"`);
     }
     return code;
   }
@@ -112,16 +152,8 @@ export class ProductsService {
   async checkBarcode(tenantId: string, barcode?: string, excludeId?: string) {
     const code = this.normalizeBarcode(barcode);
     if (!code) return { available: true, barcode: null as string | null };
-    const product = await this.prisma.product.findFirst({
-      where: { tenantId, barcode: code, ...(excludeId ? { id: { not: excludeId } } : {}) },
-      select: { id: true, name: true },
-    });
-    if (product) return { available: false, barcode: code, usedBy: product.name, type: "product" as const };
-    const variant = await this.prisma.productVariant.findFirst({
-      where: { tenantId, barcode: code },
-      select: { id: true, name: true },
-    });
-    if (variant) return { available: false, barcode: code, usedBy: variant.name, type: "variant" as const };
+    const owner = await this.findBarcodeOwner(tenantId, code, { excludeProductId: excludeId });
+    if (owner) return { available: false, barcode: code, usedBy: owner.name, type: owner.type };
     return { available: true, barcode: code };
   }
 
@@ -292,15 +324,17 @@ export class ProductsService {
     duplicateAction?: string,
   ) {
     const action = duplicateAction === "merge" || duplicateAction === "skip" ? duplicateAction : undefined;
-    const barcodes = [...new Set(rows.map((r) => this.normalizeBarcode(r.barcode)).filter(Boolean))] as string[];
-    const existingProducts = barcodes.length
+    const hasBarcodeRows = rows.some((r) => !!this.normalizeBarcode(r.barcode));
+    // Compare barcodes by canonical key (leading zeros ignored) so CSV rows
+    // match existing products even when scanners add/strip zero padding.
+    const existingProducts = hasBarcodeRows
       ? await this.prisma.product.findMany({
-          where: { tenantId, barcode: { in: barcodes } },
+          where: { tenantId, barcode: { not: null } },
           select: { id: true, name: true, barcode: true },
         })
       : [];
     const existingByBarcode = new Map<string, { id: string; name: string }>();
-    for (const p of existingProducts) if (p.barcode) existingByBarcode.set(p.barcode, { id: p.id, name: p.name });
+    for (const p of existingProducts) if (p.barcode) existingByBarcode.set(canonicalBarcode(p.barcode), { id: p.id, name: p.name });
 
     const firstRowByBarcode = new Map<string, { row: number; name: string }>();
     const duplicates: { row: number; barcode: string; name: string; existingName: string; reason: "exists" | "file"; duplicateOfRow?: number }[] = [];
@@ -312,14 +346,15 @@ export class ProductsService {
       validRows.push(row);
       const code = this.normalizeBarcode(row.barcode);
       if (!code) continue;
-      const existing = existingByBarcode.get(code);
+      const key = canonicalBarcode(code);
+      const existing = existingByBarcode.get(key);
       if (existing) {
         duplicates.push({ row: row.row, barcode: code, name: row.name, existingName: existing.name, reason: "exists" });
-      } else if (firstRowByBarcode.has(code)) {
-        const first = firstRowByBarcode.get(code)!;
+      } else if (firstRowByBarcode.has(key)) {
+        const first = firstRowByBarcode.get(key)!;
         duplicates.push({ row: row.row, barcode: code, name: row.name, existingName: first.name, reason: "file", duplicateOfRow: first.row });
       } else {
-        firstRowByBarcode.set(code, { row: row.row, name: row.name });
+        firstRowByBarcode.set(key, { row: row.row, name: row.name });
       }
     }
 
@@ -349,9 +384,10 @@ export class ProductsService {
 
     for (const row of validRows) {
       const code = this.normalizeBarcode(row.barcode);
+      const key = code ? canonicalBarcode(code) : "";
       try {
-        const existing = code ? (existingByBarcode.get(code) || firstRowByBarcodeApplied.get(code)) : undefined;
-        if (code && existing) {
+        const existing = key ? (existingByBarcode.get(key) || firstRowByBarcodeApplied.get(key)) : undefined;
+        if (key && existing) {
           if (action === "skip") {
             report.skipped++;
             continue;
@@ -387,9 +423,9 @@ export class ProductsService {
         const created = await this.create(tenantId, dto);
         report.created++;
         report.createdIds.push(created.id);
-        if (code) {
-          existingByBarcode.set(code, { id: created.id, name: created.name });
-          firstRowByBarcodeApplied.set(code, { id: created.id, name: created.name });
+        if (key) {
+          existingByBarcode.set(key, { id: created.id, name: created.name });
+          firstRowByBarcodeApplied.set(key, { id: created.id, name: created.name });
         }
       } catch (err: any) {
         report.errors.push({ row: row.row, message: err?.message || "Failed to import product" });

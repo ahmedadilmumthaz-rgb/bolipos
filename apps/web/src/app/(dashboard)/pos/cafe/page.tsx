@@ -16,11 +16,16 @@ import ProductCard from "@/components/pos/ProductCard";
 import HeldSalesPanel from "@/components/pos/HeldSalesPanel";
 import type {CartPanelProps} from "@/components/pos/CartPanel";
 import {api} from "@/lib/api";
+import {findProductByCode} from "@/lib/barcode";
+import BarcodeScannerModal from "@/components/BarcodeScannerModal";
+import {useToast} from "@/components/Toast";
 import { Button, Modal, LoadingText } from "@/components/ui";
 
 export default function CafePOSPage() {
   const pos = usePOS();
+  const {toast} = useToast();
   const [activeCategory, setActiveCategory] = useState("All");
+  const [showScanner, setShowScanner] = useState(false);
 
   const activeOnly = pos.products.filter((p) => p.isActive !== false);
 
@@ -120,7 +125,9 @@ export default function CafePOSPage() {
                 onAdd={pos.quickAdd}
                 onUnknownBarcode={() => {}}
                 mode="cafe"
-                placeholder="Search your menu..."
+                placeholder="Search menu, barcode or SKU..."
+                scannerActive={showScanner}
+                onToggleScanner={() => setShowScanner((v) => !v)}
                 autoFocus
               />
               <CategoryRail categories={categories} active={activeCategory} onSelect={setActiveCategory} />
@@ -248,6 +255,18 @@ export default function CafePOSPage() {
         </Modal>
         );
       })()}
+
+      <BarcodeScannerModal
+        open={showScanner}
+        title="Scan Product Barcode"
+        onClose={() => setShowScanner(false)}
+        onDetected={(code) => {
+          setShowScanner(false);
+          const product = findProductByCode(pos.products, code);
+          if (product) pos.quickAdd(product);
+          else toast(`No product found for barcode "${code}"`, "error");
+        }}
+      />
     </div>
   );
 }

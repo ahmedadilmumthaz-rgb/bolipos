@@ -5,6 +5,7 @@ import { Search, ScanLine, Camera, SlidersHorizontal } from "lucide-react";
 import type {Product} from "@/lib/pos/usePOS";
 import {formatCurrency} from "@/lib/currency";
 import {cn} from "@/lib/utils";
+import {barcodeMatchesQuery, barcodesMatch} from "@/lib/barcode";
 
 export interface PosSearchBarProps {
   products: Product[];
@@ -42,47 +43,54 @@ export default function PosSearchBar({
     [products]
   );
 
+  const findExactCode = useCallback(
+    (raw: string) => {
+      const q = raw.trim().toLowerCase();
+      if (!q) return undefined;
+      return activeProducts.find((p) =>
+        barcodesMatch(p.barcode, raw) ||
+        (p.sku && p.sku.trim().toLowerCase() === q) ||
+        (p.variants || []).some((v) => barcodesMatch(v.barcode, raw) || (v.sku && v.sku.trim().toLowerCase() === q))
+      );
+    },
+    [activeProducts]
+  );
+
   const matches = useMemo(() => {
     const q = value.trim().toLowerCase();
     if (!q) return [];
-    if (mode === "retail") {
-      const exact = activeProducts.find(
-        (p) => p.barcode?.toLowerCase() === q || p.sku?.toLowerCase() === q
-      );
-      if (exact) return [exact];
-      return activeProducts.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 10);
-    }
-    return activeProducts.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 10);
-  }, [value, mode, activeProducts]);
+    const exact = findExactCode(value);
+    if (exact) return [exact];
+    return activeProducts
+      .filter((p) =>
+        p.name.toLowerCase().includes(q) ||
+        barcodeMatchesQuery(p.barcode, value) ||
+        (p.sku && p.sku.toLowerCase().includes(q)) ||
+        (p.variants || []).some((v) => barcodeMatchesQuery(v.barcode, value))
+      )
+      .slice(0, 10);
+  }, [value, activeProducts, findExactCode]);
 
   const runSearch = useCallback(() => {
     const q = value.trim().toLowerCase();
     if (!q) return;
     setShowResults(false);
-    if (mode === "retail") {
-      const exact = activeProducts.find(
-        (p) => p.barcode?.toLowerCase() === q || p.sku?.toLowerCase() === q
-      );
-      if (exact) {
-        onAdd(exact);
-        setValue("");
-        return;
-      }
-      const nameMatch = activeProducts.find((p) => p.name.toLowerCase().includes(q));
-      if (nameMatch) {
-        onAdd(nameMatch);
-        setValue("");
-        return;
-      }
-      if (onUnknownBarcode) onUnknownBarcode(value.trim());
-    } else {
-      const nameMatch = activeProducts.find((p) => p.name.toLowerCase().includes(q));
-      if (nameMatch) {
-        onAdd(nameMatch);
-        setValue("");
-      }
+    const exact = findExactCode(value);
+    if (exact) {
+      onAdd(exact);
+      setValue("");
+      return;
     }
-  }, [value, mode, activeProducts, onAdd, onUnknownBarcode]);
+    const nameMatch = activeProducts.find(
+      (p) => p.name.toLowerCase().includes(q) || barcodeMatchesQuery(p.barcode, value)
+    );
+    if (nameMatch) {
+      onAdd(nameMatch);
+      setValue("");
+      return;
+    }
+    if (mode === "retail" && onUnknownBarcode) onUnknownBarcode(value.trim());
+  }, [value, mode, activeProducts, onAdd, onUnknownBarcode, findExactCode]);
 
   const pick = (p: Product) => {
     onAdd(p);

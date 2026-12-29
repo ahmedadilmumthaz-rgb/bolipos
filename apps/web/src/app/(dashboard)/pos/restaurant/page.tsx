@@ -3,6 +3,9 @@
 import { useEffect, useState, useMemo } from "react";
 import {api} from "@/lib/api";
 import {usePOS} from "@/lib/pos/usePOS";
+import {findProductByCode} from "@/lib/barcode";
+import BarcodeScannerModal from "@/components/BarcodeScannerModal";
+import {useToast} from "@/components/Toast";
 import Link from "next/link";
 import { AlertTriangle, Zap } from "lucide-react";
 import {formatCurrency} from "@/lib/currency";
@@ -36,6 +39,8 @@ const STATUS_CONFIG: Record<string, { label: string; bg: string; text: string }>
 
 export default function RestaurantPOSPage() {
   const pos = usePOS();
+  const {toast} = useToast();
+  const [showScanner, setShowScanner] = useState(false);
   const [tables, setTables] = useState<Table[]>([]);
   const [tablesLoading, setTablesLoading] = useState(true);
   const [selectedTable, setSelectedTable] = useState<Table | null>(null);
@@ -193,7 +198,9 @@ export default function RestaurantPOSPage() {
                 products={pos.products}
                 onAdd={pos.quickAdd}
                 mode="restaurant"
-                placeholder="Search products by name..."
+                placeholder="Search products by name, barcode or SKU..."
+                scannerActive={showScanner}
+                onToggleScanner={() => setShowScanner((v) => !v)}
               />
               <CategoryRail categories={categories} active={activeCategory} onSelect={setActiveCategory} />
             </div>
@@ -315,6 +322,18 @@ export default function RestaurantPOSPage() {
         </Modal>
         );
       })()}
+
+      <BarcodeScannerModal
+        open={showScanner}
+        title="Scan Product Barcode"
+        onClose={() => setShowScanner(false)}
+        onDetected={(code) => {
+          setShowScanner(false);
+          const product = findProductByCode(pos.products, code);
+          if (product) pos.quickAdd(product);
+          else toast(`No product found for barcode "${code}"`, "error");
+        }}
+      />
     </div>
   );
 }

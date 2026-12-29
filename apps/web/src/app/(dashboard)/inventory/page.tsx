@@ -2,11 +2,13 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Check, FileSpreadsheet, Sparkles, ArrowLeftRight, Snowflake, Plus, Trash2 } from "lucide-react";
+import { Camera, Check, FileSpreadsheet, Sparkles, ArrowLeftRight, Snowflake, Plus, Trash2 } from "lucide-react";
 
 import {api, cachedGet} from "@/lib/api";
 import {useToast} from "@/components/Toast";
 import {useSocketEvent} from "@/lib/socket";
+import BarcodeScannerModal from "@/components/BarcodeScannerModal";
+import {barcodeMatchesQuery, barcodesMatch, findProductByCode} from "@/lib/barcode";
 import {
   Button,
   Card,
@@ -123,6 +125,7 @@ function StockTab() {
   const [selectedItem, setSelectedItem] = useState<StockItem | null>(null);
   const [adjustQty, setAdjustQty] = useState(0);
   const [adjustType, setAdjustType] = useState("increment");
+  const [showScanner, setShowScanner] = useState(false);
 
   const fetch = useCallback(() => {
     api.get<StockItem[]>("/inventory/stock").then(setItems).catch(() => {}).finally(() => setLoading(false));
@@ -156,6 +159,12 @@ function StockTab() {
 
   const lowStockCount = items.filter((i) => i.stock > 0 && i.stock <= i.lowStockThreshold).length;
   const outOfStockCount = items.filter((i) => i.stock <= 0).length;
+  const query = search.trim().toLowerCase();
+  const matchesStockSearch = (i: StockItem) =>
+    !query ||
+    i.name.toLowerCase().includes(query) ||
+    (i.sku && i.sku.toLowerCase().includes(query)) ||
+    barcodeMatchesQuery(i.barcode, search);
 
   return (
     <div>
@@ -179,13 +188,16 @@ function StockTab() {
         ))}
       </div>
 
-      <div className="flex items-center gap-3 mb-4">
-        <Input type="text" placeholder="Search products..." value={search}
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <Input type="text" placeholder="Search products by name, SKU or barcode..." value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="flex-1 max-w-md" />
+        <Button variant="secondary" size="sm" onClick={() => setShowScanner(true)} title="Scan barcode with camera">
+          <Camera className="w-4 h-4" /> Scan
+        </Button>
         <Button variant="success-soft" onClick={() => {
           const visible = items.filter((i) => statusFilter === "all" || (statusFilter === "low" ? i.stock > 0 && i.stock <= i.lowStockThreshold : i.stock <= 0))
-            .filter((i) => !search || i.name.toLowerCase().includes(search.toLowerCase()) || i.sku?.toLowerCase().includes(search.toLowerCase()));
+            .filter(matchesStockSearch);
           const csv = "\uFEFFProduct,SKU,Category,Stock,Threshold,Price,Status\n" + visible.map((i) => `${i.name},${i.sku||""},${i.category?.name||""},${i.stock},${i.lowStockThreshold},${i.sellingPrice},"${i.stock <= 0 ? "Out of Stock" : i.stock <= i.lowStockThreshold ? "Low Stock" : "In Stock"}"`).join("\n");
           const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" })); a.download = "inventory-stock.csv"; a.click();
         }}><FileSpreadsheet className="w-4 h-4 inline-block" /> CSV</Button>
@@ -207,7 +219,7 @@ function StockTab() {
             </THead>
             <TBody>
               {items
-                .filter((item) => !search || item.name.toLowerCase().includes(search.toLowerCase()) || item.sku?.toLowerCase().includes(search.toLowerCase()))
+                .filter(matchesStockSearch)
                 .filter((item) => statusFilter === "all" || (statusFilter === "low" ? (item.stock > 0 && item.stock <= item.lowStockThreshold) : item.stock <= 0))
                 .map((item) => {
                 const status = getStatus(item);
@@ -253,6 +265,20 @@ function StockTab() {
           <Input type="number" placeholder="Quantity" value={adjustQty || ""} onChange={(e) => setAdjustQty(Number(e.target.value))} className="mb-4" />
         </Modal>
       )}
+
+      <BarcodeScannerModal
+        open={showScanner}
+        title="Scan Barcode to Find Stock Item"
+        onClose={() => setShowScanner(false)}
+        onDetected={(code) => {
+          setShowScanner(false);
+          const clean = code.trim();
+          setSearch(clean);
+          const match = findProductByCode(items, clean);
+          if (!match) toast(`No product found for barcode "${clean}"`, "error");
+          else setStatusFilter("all");
+        }}
+      />
     </div>
   );
 }
@@ -755,6 +781,18 @@ function StockCountsTab() {
   const [products, setProducts] = useState<StockItem[]>([]);
   const [formItems, setFormItems] = useState<{ productId: string; countedQty: number }[]>([]);
   const [stockSearch, setStockSearch] = useState("");
+  const [showScanner, setShowScanner] = useState(false);
+
+  const matchesStockCountSearch = (p: StockItem | undefined) => {
+    if (!p) return false;
+    if (!stockSearch.trim()) return true;
+    const q = stockSearch.trim().toLowerCase();
+    return (
+      p.name.toLowerCase().includes(q) ||
+      !!p.sku?.toLowerCase().includes(q) ||
+      barcodeMatchesQuery(p.barcode, stockSearch)
+    );
+  };
 
   const fetch = useCallback(() => {
     Promise.all([
@@ -854,29 +892,35 @@ function StockCountsTab() {
             </>
           }
         >
-          <Input type="text" placeholder="Search products..." value={stockSearch} onChange={(e) => setStockSearch(e.target.value)} className="mb-3" />
+          <div className="flex items-center gap-2 mb-3">
+            <Input type="text" placeholder="Search by name, SKU or scan barcode..." value={stockSearch} onChange={(e) => setStockSearch(e.target.value)} className="flex-1" />
+            <Button type="button" variant="secondary" size="sm" onClick={() => setShowScanner(true)} title="Scan barcode with camera">
+              <Camera className="w-4 h-4" /> Scan
+            </Button>
+          </div>
           <div className="max-h-80 overflow-y-auto space-y-2 mb-4">
-            {formItems.filter((fi) => {
-              const p = products.find(pp => pp.id === fi.productId);
-              if (!stockSearch) return true;
-              const q = stockSearch.toLowerCase();
-              return (p?.name.toLowerCase().includes(q) || p?.sku?.toLowerCase().includes(q) || p?.barcode?.toLowerCase().includes(q)) || false;
-            }).map((fi, idx) => {
+            {formItems.filter((fi) => matchesStockCountSearch(products.find(pp => pp.id === fi.productId))).map((fi, idx) => {
               const p = products.find(pp => pp.id === fi.productId);
               const variance = fi.countedQty - (p?.stock || 0);
               return (
                 <div key={fi.productId} className="flex items-center gap-2 bg-slate-50 rounded-xl p-3 dark:bg-slate-700/50">
-                  <span className="flex-1 text-sm font-medium">{p?.name || fi.productId}</span>
-                  <span className="text-xs text-slate-400">sys: {p?.stock || 0}</span>
-                  <Input type="number" value={fi.countedQty} onChange={(e) => {
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium truncate">{p?.name || fi.productId}</p>
+                    {(p?.barcode || p?.sku) && <p className="text-[11px] font-mono text-slate-400 truncate">{p?.barcode || p?.sku}</p>}
+                  </div>
+                  <span className="text-xs text-slate-400 shrink-0">sys: {p?.stock || 0}</span>
+                  <Input type="number" inputMode="decimal" value={fi.countedQty} onChange={(e) => {
                     const next = [...formItems];
                     next[idx] = { ...next[idx], countedQty: Number(e.target.value) };
                     setFormItems(next);
-                  }} className="w-20 text-center" />
-                  {variance !== 0 && <span className={`text-xs font-medium ${variance > 0 ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}>{variance > 0 ? `+${variance}` : variance}</span>}
+                  }} className="w-20 text-center shrink-0" />
+                  {variance !== 0 && <span className={`text-xs font-medium shrink-0 ${variance > 0 ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}>{variance > 0 ? `+${variance}` : variance}</span>}
                 </div>
               );
             })}
+            {formItems.length > 0 && !formItems.some((fi) => matchesStockCountSearch(products.find(pp => pp.id === fi.productId))) && (
+              <p className="text-sm text-slate-400 text-center py-6">No products match &ldquo;{stockSearch}&rdquo;.</p>
+            )}
           </div>
         </Modal>
       )}
@@ -907,6 +951,19 @@ function StockCountsTab() {
           </div>
         </Modal>
       )}
+
+      <BarcodeScannerModal
+        open={showScanner}
+        title="Scan Barcode for Stock Count"
+        onClose={() => setShowScanner(false)}
+        onDetected={(code) => {
+          setShowScanner(false);
+          const clean = code.trim();
+          setStockSearch(clean);
+          const match = products.find((p) => barcodesMatch(p.barcode, clean) || (p.sku && p.sku.trim().toLowerCase() === clean.toLowerCase()));
+          if (!match) toast(`No product found for barcode "${clean}"`, "error");
+        }}
+      />
     </div>
   );
 }
@@ -1001,7 +1058,7 @@ function WastageTab() {
               <div className="absolute z-10 top-full mt-1 left-0 right-0 bg-white border border-slate-200 rounded-xl shadow-lg max-h-48 overflow-y-auto dark:bg-slate-800 dark:border-slate-700">
                 {(() => {
                   const q = wProductSearch.toLowerCase();
-                  const matches = products.filter(p => !q || p.name.toLowerCase().includes(q) || p.sku?.toLowerCase().includes(q) || p.barcode?.toLowerCase().includes(q));
+                  const matches = products.filter(p => !q || p.name.toLowerCase().includes(q) || p.sku?.toLowerCase().includes(q) || barcodeMatchesQuery(p.barcode, wProductSearch));
                   return matches.length > 0 ? matches.slice(0, 50).map(p => (
                     <button key={p.id} type="button" onClick={() => { setFormData({ ...formData, productId: p.id }); setWProductSearch(""); setWShowDropdown(false); }}
                       className="w-full text-left px-4 py-2.5 text-sm hover:bg-orange-50 transition flex items-center gap-2 dark:hover:bg-slate-700/50">

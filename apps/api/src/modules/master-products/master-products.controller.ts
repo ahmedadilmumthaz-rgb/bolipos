@@ -2,6 +2,7 @@ import { Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards } fro
 import { AuthGuard } from "@nestjs/passport";
 import { Roles, RolesGuard } from "../../common/roles.guard";
 import { PrismaService } from "../../common/prisma.service";
+import { barcodesEquivalent, canonicalBarcode, trimBarcode } from "../../common/barcode.util";
 
 @Controller("global-products")
 @UseGuards(AuthGuard("jwt"), RolesGuard)
@@ -11,16 +12,23 @@ export class MasterProductsController {
   @Get()
   async findAll(@Query("search") search?: string, @Query("skip") skip?: string, @Query("take") take?: string) {
     const where: any = {};
-    if (search) {
-      where.OR = [
-        { name: { contains: search, mode: "insensitive" } },
-        { barcode: { contains: search } },
-        { sku: { contains: search, mode: "insensitive" } },
-        { brand: { contains: search, mode: "insensitive" } },
-        { category: { contains: search, mode: "insensitive" } },
-        { unit: { contains: search, mode: "insensitive" } },
-        { tags: { contains: search, mode: "insensitive" } },
+    const term = (search || "").trim();
+    if (term) {
+      const or: any[] = [
+        { name: { contains: term, mode: "insensitive" } },
+        { barcode: { contains: term, mode: "insensitive" } },
+        { sku: { contains: term, mode: "insensitive" } },
+        { brand: { contains: term, mode: "insensitive" } },
+        { category: { contains: term, mode: "insensitive" } },
+        { unit: { contains: term, mode: "insensitive" } },
+        { tags: { contains: term, mode: "insensitive" } },
       ];
+      // Tolerate leading-zero padding from barcode scanners ("00123" ↔ "123").
+      const stripped = term.replace(/^0+/, "");
+      if (stripped && stripped !== term) {
+        or.push({ barcode: { contains: stripped, mode: "insensitive" } });
+      }
+      where.OR = or;
     }
     const [data, total] = await Promise.all([
       this.prisma.masterProduct.findMany({
@@ -35,10 +43,18 @@ export class MasterProductsController {
   }
 
   @Get("barcode/:barcode")
-  findByBarcode(@Param("barcode") barcode: string) {
-    return this.prisma.masterProduct.findUnique({
-      where: { barcode },
+  async findByBarcode(@Param("barcode") barcode: string) {
+    const code = trimBarcode(barcode);
+    if (!code) return null;
+    const exact = await this.prisma.masterProduct.findUnique({ where: { barcode: code } });
+    if (exact) return exact;
+    // Tolerate leading-zero padding from scanner hardware ("00123" ↔ "123").
+    const canonical = canonicalBarcode(code);
+    const suffix = canonical === "0" ? "" : canonical;
+    const candidates = await this.prisma.masterProduct.findMany({
+      where: suffix ? { barcode: { endsWith: suffix, mode: "insensitive" } } : {},
     });
+    return candidates.find((p) => barcodesEquivalent(p.barcode, code)) || null;
   }
 
   @Get(":id")
