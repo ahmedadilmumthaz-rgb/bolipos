@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException } from "@nestjs/common";
+import { Injectable, NotFoundException, ConflictException, BadRequestException } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma.service";
 import { getProductOverrides, applyProductOverrides } from "../../common/outlet.util";
 import { barcodesEquivalent, canonicalBarcode } from "../../common/barcode.util";
@@ -12,7 +12,7 @@ export class ProductsService {
   async findAll(tenantId: string, outletId?: string | null) {
     const products = await this.prisma.product.findMany({
       where: { tenantId },
-      include: { category: true, brand: true, unit: true, taxGroup: true, variants: true },
+      include: { category: true, brand: true, unit: true, taxGroup: true, variants: true, units: true },
       orderBy: { createdAt: "desc" },
     });
     const overrides = await getProductOverrides(this.prisma, tenantId, outletId);
@@ -31,7 +31,7 @@ export class ProductsService {
     const [data, total] = await Promise.all([
       this.prisma.product.findMany({
         where,
-        include: { category: true, brand: true, unit: true, taxGroup: true, variants: true },
+        include: { category: true, brand: true, unit: true, taxGroup: true, variants: true, units: true },
         orderBy: { createdAt: "desc" },
         skip: skip ?? 0,
         take: take ?? 20,
@@ -45,7 +45,7 @@ export class ProductsService {
   async findOne(id: string, tenantId: string, outletId?: string | null) {
     const product = await this.prisma.product.findFirst({
       where: { id, tenantId },
-      include: { category: true, brand: true, unit: true, taxGroup: true, variants: true },
+      include: { category: true, brand: true, unit: true, taxGroup: true, variants: true, units: true },
     });
     if (!product) throw new NotFoundException("Product not found");
     const overrides = await getProductOverrides(this.prisma, tenantId, outletId);
@@ -157,17 +157,31 @@ export class ProductsService {
     return { available: true, barcode: code };
   }
 
+  private async normalizeMasterProductLink(data: any) {
+    if (!("masterProductId" in data)) return;
+    if (!data.masterProductId) {
+      data.masterProductId = null;
+      return;
+    }
+    const master = await this.prisma.masterProduct.findUnique({
+      where: { id: data.masterProductId },
+      select: { id: true },
+    });
+    if (!master) throw new BadRequestException("Linked global catalog product not found");
+  }
+
   async create(tenantId: string, data: any) {
     const rest = await this.resolveNamedRefs(tenantId, data);
-    for (const fk of ["brandId", "unitId", "taxGroupId", "categoryId", "preferredSupplierId"]) {
+    for (const fk of ["brandId", "unitId", "taxGroupId", "categoryId", "preferredSupplierId", "masterProductId"]) {
       if (rest[fk] === "") rest[fk] = null;
     }
+    await this.normalizeMasterProductLink(rest);
     if (rest.barcode !== undefined) {
       rest.barcode = await this.assertBarcodeAvailable(tenantId, rest.barcode);
     }
     return this.prisma.product.create({
       data: { ...rest, tenantId },
-      include: { category: true, brand: true, unit: true, taxGroup: true, variants: true },
+      include: { category: true, brand: true, unit: true, taxGroup: true, variants: true, units: true },
     });
   }
 
@@ -179,16 +193,17 @@ export class ProductsService {
       if (rest[key] !== undefined) updateData[key] = rest[key];
     }
     // Convert empty string foreign keys to null to avoid FK constraint violations
-    for (const fk of ["brandId", "unitId", "taxGroupId", "categoryId", "preferredSupplierId"]) {
+    for (const fk of ["brandId", "unitId", "taxGroupId", "categoryId", "preferredSupplierId", "masterProductId"]) {
       if (updateData[fk] === "") updateData[fk] = null;
     }
+    await this.normalizeMasterProductLink(updateData);
     if (updateData.barcode !== undefined) {
       updateData.barcode = await this.assertBarcodeAvailable(tenantId, updateData.barcode, { excludeProductId: id });
     }
     return this.prisma.product.update({
       where: { id },
       data: updateData,
-      include: { category: true, brand: true, unit: true, taxGroup: true, variants: true },
+      include: { category: true, brand: true, unit: true, taxGroup: true, variants: true, units: true },
     });
   }
 
@@ -248,7 +263,7 @@ export class ProductsService {
     return this.prisma.product.update({
       where: { id },
       data: { barcode },
-      include: { category: true, brand: true, unit: true, taxGroup: true, variants: true },
+      include: { category: true, brand: true, unit: true, taxGroup: true, variants: true, units: true },
     });
   }
 
@@ -552,26 +567,61 @@ export class ProductsService {
     return this.prisma.productUnit.findMany({ where: { productId }, orderBy: { scale: "asc" } });
   }
 
-  async addUnit(productId: string, tenantId: string, data: { name: string; scale: number; isBase?: boolean; isDefault?: boolean }) {
+  private normalizeUnitPrice(price: any): number | null {
+    if (price === "" || price === undefined || price === null) return null;
+    const n = Number(price);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  }
+
+  async addUnit(productId: string, tenantId: string, data: { name: string; scale: number; price?: number | null; isBase?: boolean; isDefault?: boolean }) {
     await this.findOne(productId, tenantId);
-    if (data.isBase) {
+    const name = (data.name || "").trim();
+    if (!name) throw new BadRequestException("Unit name is required");
+    const isBase = !!data.isBase;
+    const scale = Number(data.scale) > 0 ? Number(data.scale) : 1;
+    if (isBase) {
       await this.prisma.productUnit.updateMany({ where: { productId }, data: { isBase: false } });
     }
     if (data.isDefault) {
       await this.prisma.productUnit.updateMany({ where: { productId }, data: { isDefault: false } });
     }
-    return this.prisma.productUnit.create({ data: { ...data, productId, tenantId, scale: data.scale || 1 } });
+    return this.prisma.productUnit.create({
+      data: {
+        productId,
+        tenantId,
+        name,
+        scale,
+        // Base unit always uses the product's base selling price.
+        price: isBase ? null : this.normalizeUnitPrice(data.price),
+        isBase,
+        isDefault: !!data.isDefault,
+      },
+    });
   }
 
   async updateUnit(productId: string, unitId: string, tenantId: string, data: any) {
     await this.findOne(productId, tenantId);
-    if (data.isBase) {
-      await this.prisma.productUnit.updateMany({ where: { productId }, data: { isBase: false } });
+    const unit = await this.prisma.productUnit.findFirst({ where: { id: unitId, productId, tenantId } });
+    if (!unit) throw new NotFoundException("Unit not found");
+    const update: any = {};
+    if (data.name !== undefined) {
+      const name = String(data.name).trim();
+      if (!name) throw new BadRequestException("Unit name is required");
+      update.name = name;
     }
-    if (data.isDefault) {
-      await this.prisma.productUnit.updateMany({ where: { productId }, data: { isDefault: false } });
+    if (data.scale !== undefined) update.scale = Number(data.scale) > 0 ? Number(data.scale) : 1;
+    if (data.isBase !== undefined) update.isBase = !!data.isBase;
+    if (data.isDefault !== undefined) update.isDefault = !!data.isDefault;
+    if (data.price !== undefined) update.price = this.normalizeUnitPrice(data.price);
+    const finalIsBase = update.isBase ?? unit.isBase;
+    if (finalIsBase) update.price = null;
+    if (update.isBase) {
+      await this.prisma.productUnit.updateMany({ where: { productId, id: { not: unitId } }, data: { isBase: false } });
     }
-    return this.prisma.productUnit.update({ where: { id: unitId }, data });
+    if (update.isDefault) {
+      await this.prisma.productUnit.updateMany({ where: { productId, id: { not: unitId } }, data: { isDefault: false } });
+    }
+    return this.prisma.productUnit.update({ where: { id: unitId }, data: update });
   }
 
   async deleteUnit(productId: string, unitId: string, tenantId: string) {

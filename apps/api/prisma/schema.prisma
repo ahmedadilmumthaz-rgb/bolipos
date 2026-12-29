@@ -456,6 +456,7 @@ model ProductUnit {
   productId String
   name      String // e.g. "case", "box", "piece"
   scale     Float // e.g. 24 = 1 case = 24 pcs
+  price     Float? // optional selling price for this unit; null = scale × base selling price
   isBase    Boolean @default(false) // inventory unit
   isDefault Boolean @default(false) // POS sales unit
 
@@ -879,6 +880,8 @@ model SaleItem {
   note             String?
   course           String?
   seatNumber       String?
+  unitName         String?
+  unitScale        Float?
 
   sale    Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
   product Product? @relation(fields: [productId], references: [id])

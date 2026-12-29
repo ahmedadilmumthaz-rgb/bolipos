@@ -6,6 +6,7 @@ import { AlertTriangle, Zap } from "lucide-react";
 import {formatCurrency} from "@/lib/currency";
 import {usePOS} from "@/lib/pos/usePOS";
 import ModifierModal from "@/components/pos/ModifierModal";
+import UnitModal from "@/components/pos/UnitModal";
 import PosCart from "@/components/pos/PosCart";
 import PosMobileCart from "@/components/pos/PosMobileCart";
 import PosShell from "@/components/pos/PosShell";
@@ -254,6 +255,17 @@ export default function RetailPOSPage() {
             <Input type="number" placeholder="Selling price" value={qcForm.sellingPrice || ""} onChange={(e) => setQcForm({ ...qcForm, sellingPrice: Number(e.target.value) })} />
           </div>
         </Modal>
+      )}
+
+      {pos.unitModal && (
+        <UnitModal
+          product={pos.unitModal.product}
+          onSelect={(unit) => {
+            pos.addToCartWithUnit(pos.unitModal!.product, unit);
+            pos.setUnitModal(null);
+          }}
+          onClose={() => pos.setUnitModal(null)}
+        />
       )}
 
       {pos.variantModal && (() => {

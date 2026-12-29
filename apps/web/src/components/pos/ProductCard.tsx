@@ -30,6 +30,7 @@ function ProductCardBase({ product, onAdd, variant = "compact", onQuickAddModifi
   const hasOptions =
     (product.modifierGroups && product.modifierGroups.length > 0) ||
     (product.variants && product.variants.length > 0);
+  const hasUnits = (product.units?.length || 0) > 1;
   const large = variant === "large";
 
   const toggleFavorite = (e: React.MouseEvent) => {
@@ -162,6 +163,11 @@ function ProductCardBase({ product, onAdd, variant = "compact", onQuickAddModifi
         {hasOptions && quickMods.length === 0 && (
           <p className="text-[11px] text-sales dark:text-sales/80 font-medium mt-1">
             + add-ons or options
+          </p>
+        )}
+        {hasUnits && (
+          <p className="text-[11px] text-slate-400 dark:text-slate-500 font-medium mt-1">
+            {product.units!.length} selling units (tap to choose)
           </p>
         )}
       </div>

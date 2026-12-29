@@ -13,7 +13,7 @@ import {useAuth} from "@/store/auth";
 import Toggle from "@/components/Toggle";
 import { Button, Card, CardBody, CardTitle, Input, Select, Textarea, FilterChip } from "@/components/ui";
 
-const TABS = ["General", "POS", "Restaurant", "Payments", "Register", "Receipts", "Taxes", "Devices", "Modules", "Documents", "Business", "Catalogue", "Assets", "Roles", "Email"] as const;
+const TABS = ["General", "POS", "Restaurant", "Payments", "Register", "Receipts", "Taxes", "Tax Groups", "Units", "Devices", "Modules", "Documents", "Business", "Catalogue", "Assets", "Roles", "Email"] as const;
 type Tab = (typeof TABS)[number];
 
 const settingsSchema = z.object({
@@ -128,7 +128,15 @@ export default function SettingsPage() {
   const [denoms, setDenoms] = useState<number[]>([1000, 500, 100, 50, 20, 10, 5, 2, 1, 0.50, 0.25]);
   const [denStr, setDenStr] = useState("");
   const [quickCashInput, setQuickCashInput] = useState("");
-  const [catalogueTab, setCatalogueTab] = useState<"brands" | "units" | "taxgroups" | "groups">("brands");
+  const [catalogueTab, setCatalogueTab] = useState<"brands" | "groups">("brands");
+  const [unitNew, setUnitNew] = useState("");
+  const [unitEditId, setUnitEditId] = useState<string | null>(null);
+  const [unitEditName, setUnitEditName] = useState("");
+  const [tgNewName, setTgNewName] = useState("");
+  const [tgNewRate, setTgNewRate] = useState(0);
+  const [tgEditId, setTgEditId] = useState<string | null>(null);
+  const [tgEditName, setTgEditName] = useState("");
+  const [tgEditRate, setTgEditRate] = useState(0);
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
   const [units, setUnits] = useState<{ id: string; name: string }[]>([]);
   const [taxGroups, setTaxGroups] = useState<{ id: string; name: string; rate: number }[]>([]);
@@ -710,6 +718,130 @@ export default function SettingsPage() {
           </div>
         )}
 
+        {activeTab === "Tax Groups" && (
+          <div className="space-y-6 max-w-2xl">
+            <Card>
+              <CardBody>
+                <CardTitle className="mb-2">Tax Groups</CardTitle>
+                <p className="text-sm text-slate-500 mb-4">
+                  Configure tax rates products can select individually — for example a standard GST rate alongside a different tourism-sector rate.
+                  Products with no tax group use the store default rate from the <strong>Taxes</strong> tab.
+                </p>
+                <div className="flex flex-wrap items-center gap-3 mb-4">
+                  <Input placeholder="Tax group name (e.g. Tourism GST 17%)" value={tgNewName} onChange={(e) => setTgNewName(e.target.value)} className="flex-1 min-w-[180px]" />
+                  <Input type="number" step="0.01" min={0} placeholder="Rate %" value={tgNewRate || ""} onChange={(e) => setTgNewRate(Number(e.target.value))} className="w-28" />
+                  <Button size="sm" disabled={!tgNewName.trim()} onClick={async () => {
+                    if (!tgNewName.trim()) return;
+                    try {
+                      await api.post("/tax-groups", { name: tgNewName.trim(), rate: Number(tgNewRate) || 0 });
+                      setTaxGroups(await api.get<any[]>("/tax-groups"));
+                      setTgNewName(""); setTgNewRate(0);
+                      toast("Tax group added!", "success");
+                    } catch (err: any) { toast(err?.message || "Failed to add tax group", "error"); }
+                  }}>Add Tax Group</Button>
+                </div>
+                <div className="space-y-1">
+                  {taxGroups.map((g) => (
+                    <div key={g.id} className="flex items-center justify-between bg-slate-50 dark:bg-slate-700/40 rounded-xl px-4 py-2.5">
+                      {tgEditId === g.id ? (
+                        <div className="flex items-center gap-2 flex-1 flex-wrap">
+                          <Input className="!py-1 flex-1 min-w-[160px]" value={tgEditName} onChange={(e) => setTgEditName(e.target.value)} />
+                          <Input className="!w-24 !py-1" type="number" step="0.01" placeholder="Rate %" value={tgEditRate} onChange={(e) => setTgEditRate(Number(e.target.value))} />
+                          <Button size="xs" onClick={async () => {
+                            try {
+                              await api.put(`/tax-groups/${g.id}`, { name: tgEditName.trim(), rate: Number(tgEditRate) || 0 });
+                              setTaxGroups(await api.get<any[]>("/tax-groups"));
+                              setTgEditId(null); toast("Tax group updated!", "success");
+                            } catch (err: any) { toast(err?.message || "Failed to update tax group", "error"); }
+                          }}>Save</Button>
+                          <Button size="xs" variant="secondary" onClick={() => setTgEditId(null)}>Cancel</Button>
+                        </div>
+                      ) : (
+                        <>
+                          <span className="text-sm font-medium">{g.name} <span className="text-slate-400 font-normal">({g.rate}%)</span></span>
+                          <div className="flex items-center gap-1">
+                            <Button variant="ghost" size="xs" className="text-sales hover:text-sales" onClick={() => { setTgEditId(g.id); setTgEditName(g.name); setTgEditRate(g.rate); }}>Edit</Button>
+                            <Button variant="ghost" size="xs" className="text-red-500 hover:text-red-700" onClick={async () => {
+                              if (!confirm(`Delete tax group "${g.name}"?`)) return;
+                              try {
+                                await api.delete(`/tax-groups/${g.id}`);
+                                setTaxGroups(await api.get<any[]>("/tax-groups"));
+                                toast("Tax group deleted", "success");
+                              } catch (err: any) { toast(err?.message || "Failed to delete tax group", "error"); }
+                            }}>Delete</Button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                  {taxGroups.length === 0 && <p className="text-sm text-slate-400 text-center py-6">No tax groups yet. Add one above.</p>}
+                </div>
+              </CardBody>
+            </Card>
+          </div>
+        )}
+
+        {activeTab === "Units" && (
+          <div className="space-y-6 max-w-2xl">
+            <Card>
+              <CardBody>
+                <CardTitle className="mb-2">Units</CardTitle>
+                <p className="text-sm text-slate-500 mb-4">
+                  Units available in the product form (pieces, kg, box, litre…). Products can pick one of these units for stock and selling.
+                </p>
+                <div className="flex items-center gap-3 mb-4">
+                  <Input placeholder="New unit (e.g. pcs, kg, box, bottle)" value={unitNew} onChange={(e) => setUnitNew(e.target.value)} className="flex-1" />
+                  <Button size="sm" disabled={!unitNew.trim()} onClick={async () => {
+                    if (!unitNew.trim()) return;
+                    try {
+                      await api.post("/units", { name: unitNew.trim() });
+                      setUnits(await api.get<any[]>("/units"));
+                      setUnitNew("");
+                      toast("Unit added!", "success");
+                    } catch (err: any) { toast(err?.message || "Failed to add unit", "error"); }
+                  }}>Add Unit</Button>
+                </div>
+                <div className="space-y-1">
+                  {units.map((u) => (
+                    <div key={u.id} className="flex items-center justify-between bg-slate-50 dark:bg-slate-700/40 rounded-xl px-4 py-2.5">
+                      {unitEditId === u.id ? (
+                        <div className="flex items-center gap-2 flex-1">
+                          <Input className="!py-1 flex-1" value={unitEditName} onChange={(e) => setUnitEditName(e.target.value)} />
+                          <Button size="xs" onClick={async () => {
+                            if (!unitEditName.trim()) return;
+                            try {
+                              await api.put(`/units/${u.id}`, { name: unitEditName.trim() });
+                              setUnits(await api.get<any[]>("/units"));
+                              setUnitEditId(null); toast("Unit updated!", "success");
+                            } catch (err: any) { toast(err?.message || "Failed to update unit", "error"); }
+                          }}>Save</Button>
+                          <Button size="xs" variant="secondary" onClick={() => setUnitEditId(null)}>Cancel</Button>
+                        </div>
+                      ) : (
+                        <>
+                          <span className="text-sm font-medium">{u.name}</span>
+                          <div className="flex items-center gap-1">
+                            <Button variant="ghost" size="xs" className="text-sales hover:text-sales" onClick={() => { setUnitEditId(u.id); setUnitEditName(u.name); }}>Edit</Button>
+                            <Button variant="ghost" size="xs" className="text-red-500 hover:text-red-700" onClick={async () => {
+                              if (!confirm(`Delete unit "${u.name}"?`)) return;
+                              try {
+                                await api.delete(`/units/${u.id}`);
+                                setUnits(await api.get<any[]>("/units"));
+                                toast("Unit deleted", "success");
+                              } catch (err: any) { toast(err?.message || "Failed to delete unit", "error"); }
+                            }}>Delete</Button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                  {units.length === 0 && <p className="text-sm text-slate-400 text-center py-6">No units yet. Add one above.</p>}
+                </div>
+              </CardBody>
+            </Card>
+          </div>
+        )}
+
         {activeTab === "Devices" && (
           <div className="space-y-6 max-w-2xl">
             <Card>
@@ -961,9 +1093,9 @@ export default function SettingsPage() {
         {activeTab === "Catalogue" && (
           <div className="space-y-6 max-w-2xl">
             <div className="flex gap-2 mb-4">
-              {(["brands", "units", "taxgroups", "groups"] as const).map((t) => (
+              {(["brands", "groups"] as const).map((t) => (
                 <FilterChip key={t} active={catalogueTab === t} onClick={() => setCatalogueTab(t)}>
-                  {t === "brands" ? "Brands" : t === "units" ? "Units" : t === "taxgroups" ? "Tax Groups" : "Customer Groups"}
+                  {t === "brands" ? "Brands" : "Customer Groups"}
                 </FilterChip>
               ))}
             </div>
@@ -971,13 +1103,9 @@ export default function SettingsPage() {
             <Card>
               <CardBody>
               <div className="flex items-center gap-3 mb-4">
-                <Input placeholder={`New ${catalogueTab === "brands" ? "brand" : catalogueTab === "units" ? "unit" : catalogueTab === "taxgroups" ? "tax group" : "customer group"} name...`}
+                <Input placeholder={`New ${catalogueTab === "brands" ? "brand" : "customer group"} name...`}
                   value={catNewName} onChange={(e) => setCatNewName(e.target.value)}
                   className="flex-1" />
-                {catalogueTab === "taxgroups" && (
-                  <Input type="number" placeholder="Rate %" value={catNewRate || ""} onChange={(e) => setCatNewRate(Number(e.target.value))}
-                    className="w-24" />
-                )}
                 {catalogueTab === "groups" && (
                   <Input type="number" placeholder="Discount %" value={catNewRate || ""} onChange={(e) => setCatNewRate(Number(e.target.value))}
                     className="w-28" />
@@ -985,71 +1113,62 @@ export default function SettingsPage() {
                 <Button size="sm" onClick={async () => {
                   if (!catNewName.trim()) return;
                   try {
-                    const ep = catalogueTab === "brands" ? "/brands" : catalogueTab === "units" ? "/units" : catalogueTab === "taxgroups" ? "/tax-groups" : "/customer-groups";
+                    const ep = catalogueTab === "brands" ? "/brands" : "/customer-groups";
                     const body: any = { name: catNewName.trim() };
-                    if (catalogueTab === "taxgroups") body.rate = catNewRate;
                     if (catalogueTab === "groups") body.discountPct = catNewRate;
                     await api.post(ep, body);
-                    const refresh = await api.get<any[]>(ep); 
+                    const refresh = await api.get<any[]>(ep);
                     if (catalogueTab === "brands") setBrands(refresh);
-                    else if (catalogueTab === "units") setUnits(refresh);
-                    else if (catalogueTab === "taxgroups") setTaxGroups(refresh);
                     else setCustGroups(refresh);
                     setCatNewName(""); setCatNewRate(0);
                     toast("Added!", "success");
-                  } catch { toast("Failed to add", "error"); }
+                  } catch (err: any) { toast(err?.message || "Failed to add", "error"); }
                 }} disabled={!catNewName.trim()}>Add</Button>
               </div>
 
               <div className="space-y-1">
-                {(catalogueTab === "brands" ? brands : catalogueTab === "units" ? units : catalogueTab === "taxgroups" ? taxGroups : custGroups).map((item: any) => (
-                  <div key={item.id} className="flex items-center justify-between bg-slate-50 rounded-xl px-4 py-2.5">
+                {(catalogueTab === "brands" ? brands : custGroups).map((item: any) => (
+                  <div key={item.id} className="flex items-center justify-between bg-slate-50 dark:bg-slate-700/40 rounded-xl px-4 py-2.5">
                     {catEditId === item.id ? (
                       <div className="flex items-center gap-2 flex-1">
                         <Input className="!py-1" value={catEditName} onChange={(e) => setCatEditName(e.target.value)} />
-                        {catalogueTab === "taxgroups" && <Input className="!w-20 !py-1" type="number" placeholder="Rate %" value={catEditRate} onChange={(e) => setCatEditRate(Number(e.target.value))} />}
                         {catalogueTab === "groups" && <Input className="!w-24 !py-1" type="number" placeholder="Discount %" value={catEditRate} onChange={(e) => setCatEditRate(Number(e.target.value))} />}
                         <Button size="xs" onClick={async () => {
                           try {
-                            const ep = catalogueTab === "brands" ? "/brands" : catalogueTab === "units" ? "/units" : catalogueTab === "taxgroups" ? "/tax-groups" : "/customer-groups";
+                            const ep = catalogueTab === "brands" ? "/brands" : "/customer-groups";
                             const body: any = { name: catEditName.trim() };
-                            if (catalogueTab === "taxgroups") body.rate = catEditRate;
                             if (catalogueTab === "groups") body.discountPct = catEditRate;
                             await api.put(`${ep}/${item.id}`, body);
                             const refresh = await api.get<any[]>(ep);
                             if (catalogueTab === "brands") setBrands(refresh);
-                            else if (catalogueTab === "units") setUnits(refresh);
-                            else if (catalogueTab === "taxgroups") setTaxGroups(refresh);
                             else setCustGroups(refresh);
                             setCatEditId(null);
-                            toast("Renamed!", "success");
-                          } catch { toast("Failed to rename", "error"); }
+                            toast("Updated!", "success");
+                          } catch (err: any) { toast(err?.message || "Failed to update", "error"); }
                         }}>Save</Button>
                         <Button size="xs" variant="secondary" onClick={() => setCatEditId(null)}>Cancel</Button>
                       </div>
                     ) : (
                       <>
-                        <span className="text-sm font-medium">{item.name}{catalogueTab === "taxgroups" ? ` (${item.rate}%)` : catalogueTab === "groups" ? ` (${item.discountPct}% off)` : ""}</span>
+                        <span className="text-sm font-medium">{item.name}{catalogueTab === "groups" ? ` (${item.discountPct}% off)` : ""}</span>
                         <div className="flex items-center gap-1">
-                          <Button variant="ghost" size="xs" className="text-sales hover:text-sales" onClick={() => { setCatEditId(item.id); setCatEditName(item.name); setCatEditRate(catalogueTab === "groups" ? (item.discountPct || 0) : (item.rate || 0)); }}>Edit</Button>
+                          <Button variant="ghost" size="xs" className="text-sales hover:text-sales" onClick={() => { setCatEditId(item.id); setCatEditName(item.name); setCatEditRate(item.discountPct || 0); }}>Edit</Button>
                           <Button variant="ghost" size="xs" className="text-red-500 hover:text-red-700" onClick={async () => {
                             try {
-                              const ep = catalogueTab === "brands" ? "/brands" : catalogueTab === "units" ? "/units" : catalogueTab === "taxgroups" ? "/tax-groups" : "/customer-groups";
+                              const ep = catalogueTab === "brands" ? "/brands" : "/customer-groups";
                               await api.delete(`${ep}/${item.id}`);
                               const refresh = await api.get<any[]>(ep);
                               if (catalogueTab === "brands") setBrands(refresh);
-                              else if (catalogueTab === "units") setUnits(refresh);
-                              else if (catalogueTab === "taxgroups") setTaxGroups(refresh);
                               else setCustGroups(refresh);
                               toast("Deleted", "success");
-                            } catch { toast("Failed to delete", "error"); }
+                            } catch (err: any) { toast(err?.message || "Failed to delete", "error"); }
                           }}>Delete</Button>
                         </div>
                       </>
                     )}
                   </div>
                 ))}
-                {(catalogueTab === "brands" ? brands : catalogueTab === "units" ? units : catalogueTab === "taxgroups" ? taxGroups : custGroups).length === 0 && (
+                {(catalogueTab === "brands" ? brands : custGroups).length === 0 && (
                   <p className="text-sm text-slate-400 text-center py-6">No items yet.</p>
                 )}
               </div>

@@ -79,6 +79,12 @@ export class SalesService {
     return Array.from({ length: 8 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
   }
 
+  /** Convert sold quantity (e.g. 1 case) to base stock units (e.g. 24 pcs). */
+  private stockQty(quantity: number, unitScale?: number | null): number {
+    const scale = unitScale && unitScale > 0 ? unitScale : 1;
+    return Math.max(1, Math.round(quantity * scale));
+  }
+
   async create(tenantId: string, userId: string, data: CreateSaleDto, requestOutletId?: string | null) {
     const { items, amountTendered, changeDue, ...saleData } = data;
     if (!saleData.outletId && requestOutletId) saleData.outletId = requestOutletId;
@@ -132,6 +138,8 @@ export class SalesService {
               totalPrice: item.totalPrice,
               modifiers: item.modifiers,
               note: item.note,
+              unitName: item.unitName,
+              unitScale: item.unitScale,
             })),
           },
         },
@@ -141,6 +149,7 @@ export class SalesService {
       if (!isHeld) {
         for (const item of items) {
           if (item.productId) {
+            const qtyBase = this.stockQty(item.quantity, item.unitScale);
             const current = await tx.product.findUnique({ where: { id: item.productId }, select: { stock: true, name: true, reorderLevel: true, targetStock: true, minimumOrderQty: true, orderMultiple: true, preferredSupplierId: true, lowStockThreshold: true } });
             const productKey = { productId: item.productId, outletId: s.outletId } as any;
             let before: number;
@@ -155,14 +164,14 @@ export class SalesService {
               }
               const updatedOverride = await tx.productOutlet.update({
                 where: { productId_outletId: productKey },
-                data: { stock: { decrement: item.quantity } },
+                data: { stock: { decrement: qtyBase } },
               });
               after = updatedOverride.stock ?? 0;
             } else {
               before = current?.stock ?? 0;
               const updated = await tx.product.update({
                 where: { id: item.productId },
-                data: { stock: { decrement: item.quantity } },
+                data: { stock: { decrement: qtyBase } },
               });
               after = updated.stock;
             }
@@ -170,7 +179,7 @@ export class SalesService {
             await tx.stockMovement.create({
               data: {
                 tenantId, productId: item.productId, outletId: s.outletId,
-                type: "sale", quantity: -item.quantity, beforeQty: before, afterQty: after,
+                type: "sale", quantity: -qtyBase, beforeQty: before, afterQty: after,
                 referenceType: "sale", referenceId: s.id, performedBy: userId,
                 notes: `Sale #${s.id.slice(0, 8).toUpperCase()}`,
               },
@@ -434,6 +443,8 @@ export class SalesService {
               note: item.note,
               course: item.course,
               seatNumber: item.seatNumber,
+              unitName: item.unitName,
+              unitScale: item.unitScale,
             })),
           },
         },
@@ -442,15 +453,16 @@ export class SalesService {
 
       for (const item of items) {
         if (item.productId) {
+          const qtyBase = this.stockQty(item.quantity, item.unitScale);
           const product = await tx.product.findUnique({ where: { id: item.productId }, select: { lowStockThreshold: true, name: true } });
           let after: number;
           if (s.outletId) {
-            const r = await adjustOutletStock(tx, tenantId, s.outletId, item.productId, -item.quantity);
+            const r = await adjustOutletStock(tx, tenantId, s.outletId, item.productId, -qtyBase);
             after = r.after;
           } else {
             const updated = await tx.product.update({
               where: { id: item.productId },
-              data: { stock: { decrement: item.quantity } },
+              data: { stock: { decrement: qtyBase } },
             });
             after = updated.stock;
           }
@@ -708,21 +720,22 @@ export class SalesService {
           data: { refundedQuantity: { increment: item.refundQty } },
         });
 
-        // Reverse stock
+        // Reverse stock (in base units — sold units may be cases/packs)
         if (item.productId) {
+          const qtyBase = this.stockQty(item.refundQty, item.unitScale);
           let before: number;
           let after: number;
           if (sale.outletId) {
             const current = await getOutletStock(tx, tenantId, sale.outletId, item.productId);
             before = current;
-            const r = await adjustOutletStock(tx, tenantId, sale.outletId, item.productId, item.refundQty);
+            const r = await adjustOutletStock(tx, tenantId, sale.outletId, item.productId, qtyBase);
             after = r.after;
           } else {
             const current = await tx.product.findUnique({ where: { id: item.productId }, select: { stock: true } });
             before = current?.stock ?? 0;
             const updated = await tx.product.update({
               where: { id: item.productId },
-              data: { stock: { increment: item.refundQty } },
+              data: { stock: { increment: qtyBase } },
             });
             after = updated.stock;
           }
@@ -730,7 +743,7 @@ export class SalesService {
             data: {
               tenantId, productId: item.productId,
               outletId: sale.outletId,
-              type: "refund", quantity: item.refundQty, beforeQty: before, afterQty: after,
+              type: "refund", quantity: qtyBase, beforeQty: before, afterQty: after,
               referenceType: "refund", referenceId: sale.id, performedBy: sale.userId,
               notes: `Refund #${sale.id.slice(0, 8).toUpperCase()}`,
             },
@@ -821,21 +834,22 @@ export class SalesService {
         data: { status: "voided", note: reason ? `Voided: ${reason}` : "Voided" },
       });
 
-      // Reverse stock
+      // Reverse stock (in base units — sold units may be cases/packs)
       for (const item of sale.items) {
         if (item.productId) {
+          const qtyBase = this.stockQty(item.quantity, item.unitScale);
           let before: number;
           let after: number;
           if (sale.outletId) {
             before = await getOutletStock(tx, tenantId, sale.outletId, item.productId);
-            const r = await adjustOutletStock(tx, tenantId, sale.outletId, item.productId, item.quantity);
+            const r = await adjustOutletStock(tx, tenantId, sale.outletId, item.productId, qtyBase);
             after = r.after;
           } else {
             const current = await tx.product.findUnique({ where: { id: item.productId }, select: { stock: true } });
             before = current?.stock ?? 0;
             const updated = await tx.product.update({
               where: { id: item.productId },
-              data: { stock: { increment: item.quantity } },
+              data: { stock: { increment: qtyBase } },
             });
             after = updated.stock;
           }
@@ -843,7 +857,7 @@ export class SalesService {
             data: {
               tenantId, productId: item.productId,
               outletId: sale.outletId,
-              type: "void", quantity: item.quantity, beforeQty: before, afterQty: after,
+              type: "void", quantity: qtyBase, beforeQty: before, afterQty: after,
               referenceType: "void", referenceId: sale.id, performedBy: sale.userId,
               notes: `Voided #${sale.id.slice(0, 8).toUpperCase()}`,
             },

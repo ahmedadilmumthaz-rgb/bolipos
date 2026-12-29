@@ -33,6 +33,14 @@ export class SaleItemDto {
   @IsOptional()
   @IsString()
   seatNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  unitName?: string;
+
+  @IsOptional()
+  @IsNumber()
+  unitScale?: number;
 }
 
 export class CreateSaleDto {

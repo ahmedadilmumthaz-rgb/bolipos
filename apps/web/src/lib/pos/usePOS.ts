@@ -12,6 +12,8 @@ interface HeldSaleItem {
   quantity: number;
   unitPrice: number;
   totalPrice: number;
+  unitName?: string | null;
+  unitScale?: number | null;
 }
 
 export interface HeldSale {
@@ -81,8 +83,17 @@ export interface ProductUnit {
   id: string;
   name: string;
   scale: number;
+  /** Optional selling price for this unit; null/undefined = scale × base selling price. */
+  price?: number | null;
   isBase: boolean;
   isDefault: boolean;
+}
+
+/** Selling price for a product unit (e.g. 1 case = 24 base units with its own price). */
+export function unitSellingPrice(product: Product, unit?: ProductUnit | null): number {
+  if (!unit || unit.isBase) return product.sellingPrice;
+  if (unit.price != null && Number.isFinite(Number(unit.price))) return Number(unit.price);
+  return Math.round(product.sellingPrice * (unit.scale || 1) * 100) / 100;
 }
 
 export interface CartItem {
@@ -94,6 +105,9 @@ export interface CartItem {
   totalPrice: number;
   /** Explicit product tax rate (%); null means fall back to the store's configured rate. */
   taxRate: number | null;
+  /** Selling unit selected (e.g. "case"); base unit leaves these undefined. */
+  unitName?: string;
+  unitScale?: number;
   note?: string;
   course?: string;
   seatNumber?: string;
@@ -174,6 +188,7 @@ export function usePOS() {
   const [showHeldSales, setShowHeldSales] = useState(false);
   const [heldSaleId, setHeldSaleId] = useState<string | null>(null);
   const [variantModal, setVariantModal] = useState<{ product: Product } | null>(null);
+  const [unitModal, setUnitModal] = useState<{ product: Product } | null>(null);
   const [tableId, setTableId] = useState<string | null>(null);
 
   const fetchHeldSales = useCallback(() => {
@@ -280,6 +295,7 @@ export function usePOS() {
       const existing = prev.find(
         (c) =>
           c.productId === product.id &&
+          !c.unitName &&
           JSON.stringify(c.modifiers) === JSON.stringify(selectedMods)
       );
       if (existing) {
@@ -305,6 +321,39 @@ export function usePOS() {
     setModifierModal(null);
   }, [modifierModal]);
 
+  const addUnitToCart = useCallback((product: Product, unit?: ProductUnit | null) => {
+    const isExtraUnit = !!unit && !unit.isBase;
+    const price = unitSellingPrice(product, unit);
+    const taxRate = productExplicitTaxRate(product);
+    const unitName = isExtraUnit ? unit!.name : undefined;
+    const unitScale = isExtraUnit ? Number(unit!.scale) || 1 : undefined;
+    const displayName = unitName ? `${product.name} (${unitName})` : product.name;
+    setCart((prev) => {
+      const existing = prev.find(
+        (c) => c.productId === product.id && (c.unitName || undefined) === unitName && c.modifiers.length === 0
+      );
+      if (existing) {
+        return prev.map((c) =>
+          c === existing ? { ...c, qty: c.qty + 1, totalPrice: c.totalPrice + price } : c
+        );
+      }
+      return [
+        ...prev,
+        {
+          productId: product.id,
+          name: displayName,
+          basePrice: price,
+          qty: 1,
+          modifiers: [],
+          totalPrice: price,
+          taxRate,
+          unitName,
+          unitScale,
+        },
+      ];
+    });
+  }, []);
+
   const quickAdd = useCallback(
     (product: Product) => {
       if (product.variants && product.variants.length > 0) {
@@ -315,35 +364,20 @@ export function usePOS() {
         openModifierModal(product);
         return;
       }
-      const taxRate = productExplicitTaxRate(product);
-      setCart((prev) => {
-        const existing = prev.find((c) => c.productId === product.id);
-        if (existing) {
-          return prev.map((c) =>
-            c.productId === product.id
-              ? {
-                  ...c,
-                  qty: c.qty + 1,
-                  totalPrice: c.totalPrice + product.sellingPrice,
-                }
-              : c
-          );
-        }
-        return [
-          ...prev,
-          {
-            productId: product.id,
-            name: product.name,
-            basePrice: product.sellingPrice,
-            qty: 1,
-            modifiers: [],
-            totalPrice: product.sellingPrice,
-            taxRate,
-          },
-        ];
-      });
+      // Products with configured selling units let the cashier pick the unit
+      // (e.g. piece vs case of 24) — each unit can have its own price.
+      const units = product.units || [];
+      if (units.length > 1) {
+        setUnitModal({ product });
+        return;
+      }
+      if (units.length === 1 && !units[0].isBase) {
+        addUnitToCart(product, units[0]);
+        return;
+      }
+      addUnitToCart(product, null);
     },
-    [openModifierModal]
+    [openModifierModal, addUnitToCart]
   );
 
   const quickAddWithModifier = useCallback((product: Product, modifier: Modifier) => {
@@ -354,6 +388,7 @@ export function usePOS() {
       const existing = prev.find(
         (c) =>
           c.productId === product.id &&
+          !c.unitName &&
           JSON.stringify(c.modifiers) === JSON.stringify(selectedMods)
       );
       if (existing) {
@@ -541,6 +576,8 @@ export function usePOS() {
         note: c.note,
         course: c.course,
         seatNumber: c.seatNumber,
+        unitName: c.unitName,
+        unitScale: c.unitScale,
       })),
       subtotal,
       discount,
@@ -639,6 +676,8 @@ export function usePOS() {
               totalPrice: c.totalPrice * ratio,
               modifiers: c.modifiers.map((m) => m.name).join(", "),
               note: c.note,
+              unitName: c.unitName,
+              unitScale: c.unitScale,
             })),
             subtotal: subtotal * ratio,
             discount: discount * ratio,
@@ -679,6 +718,8 @@ export function usePOS() {
           totalPrice: c.totalPrice,
           modifiers: c.modifiers.map((m) => m.name).join(", "),
           note: c.note,
+          unitName: c.unitName,
+          unitScale: c.unitScale,
         })),
         subtotal,
         discount,
@@ -710,6 +751,8 @@ export function usePOS() {
           modifiers: [],
           totalPrice: item.totalPrice,
           taxRate: product ? productExplicitTaxRate(product) : null,
+          unitName: item.unitName || undefined,
+          unitScale: item.unitScale || undefined,
         };
       })
     );
@@ -790,6 +833,9 @@ export function usePOS() {
     modifierModal,
     variantModal,
     setVariantModal,
+    unitModal,
+    setUnitModal,
+    addToCartWithUnit: addUnitToCart,
     openModifierModal,
     toggleModifier,
     addToCartWithModifiers,

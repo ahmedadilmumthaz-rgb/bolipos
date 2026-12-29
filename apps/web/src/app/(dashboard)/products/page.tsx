@@ -34,7 +34,11 @@ interface Product {
 }
 
 interface ProductUnit {
-  id: string; name: string; scale: number; isBase: boolean; isDefault: boolean;
+  id: string; name: string; scale: number; price?: number | null; isBase: boolean; isDefault: boolean;
+}
+
+interface UnitFormState {
+  name: string; scale: number; price: string; isBase: boolean; isDefault: boolean;
 }
 
 interface Category {
@@ -111,6 +115,7 @@ export default function ProductsPage() {
     masterProductId: "",
   });
   const [businessMode, setBusinessMode] = useState<string>("retail");
+  const [storeTax, setStoreTax] = useState<{ name: string; rate: number }>({ name: "GST", rate: 0 });
   const [search, setSearch] = useState("");
   const [barcodeLoading, setBarcodeLoading] = useState(false);
   const [barcodeFound, setBarcodeFound] = useState<{ name: string; brand?: string; category?: string; imageUrl?: string; details?: string[] } | null>(null);
@@ -145,9 +150,17 @@ export default function ProductsPage() {
 
   // Per-product selling units (1 base unit = N pieces).
   const [productUnits, setProductUnits] = useState<ProductUnit[]>([]);
-  const [unitDraft, setUnitDraft] = useState({ name: "", scale: 1, isBase: false, isDefault: false });
+  const [unitDraft, setUnitDraft] = useState<UnitFormState>({ name: "", scale: 1, price: "", isBase: false, isDefault: false });
   const [unitEditId, setUnitEditId] = useState<string | null>(null);
-  const [unitEdit, setUnitEdit] = useState({ name: "", scale: 1, isBase: false, isDefault: false });
+  const [unitEdit, setUnitEdit] = useState<UnitFormState>({ name: "", scale: 1, price: "", isBase: false, isDefault: false });
+
+  const unitPayload = (u: UnitFormState) => ({
+    name: u.name.trim(),
+    scale: Number(u.scale) || 1,
+    price: u.isBase || u.price === "" ? null : Number(u.price),
+    isBase: u.isBase,
+    isDefault: u.isDefault,
+  });
 
   const loadUnits = useCallback((productId: string) => {
     api.get<ProductUnit[]>(`/products/${productId}/units`).then(setProductUnits).catch(() => setProductUnits([]));
@@ -183,21 +196,21 @@ export default function ProductsPage() {
   const addUnit = async () => {
     if (!editing || !unitDraft.name.trim()) { toast("Unit name is required", "error"); return; }
     try {
-      await api.post(`/products/${editing.id}/units`, { ...unitDraft, scale: Number(unitDraft.scale) || 1 });
+      await api.post(`/products/${editing.id}/units`, unitPayload(unitDraft));
       loadUnits(editing.id);
-      setUnitDraft({ name: "", scale: 1, isBase: false, isDefault: false });
+      setUnitDraft({ name: "", scale: 1, price: "", isBase: false, isDefault: false });
       toast("Unit added!", "success");
-    } catch { toast("Failed to add unit", "error"); }
+    } catch (err: any) { toast(err?.message || "Failed to add unit", "error"); }
   };
 
   const saveUnitEdit = async (unitId: string) => {
     if (!editing) return;
     try {
-      await api.put(`/products/${editing.id}/units/${unitId}`, { ...unitEdit, scale: Number(unitEdit.scale) || 1 });
+      await api.put(`/products/${editing.id}/units/${unitId}`, unitPayload(unitEdit));
       setUnitEditId(null);
       loadUnits(editing.id);
       toast("Unit updated!", "success");
-    } catch { toast("Failed to update unit", "error"); }
+    } catch (err: any) { toast(err?.message || "Failed to update unit", "error"); }
   };
 
   const deleteUnit = async (unitId: string) => {
@@ -268,6 +281,12 @@ export default function ProductsPage() {
       setTaxGroups(tg);
       setSuppliers(supps);
       if (settings?.businessMode) setBusinessMode(settings.businessMode);
+      const gstRate = Number(settings?.gstRate) || 0;
+      const defaultRate = Number(settings?.defaultTaxRate) || 0;
+      setStoreTax({
+        name: (settings?.taxName || "GST").trim() || "GST",
+        rate: gstRate > 0 ? gstRate : defaultRate,
+      });
     }).finally(() => setLoading(false));
   }, []);
 
@@ -820,21 +839,49 @@ body{font-family:'Courier New',monospace;padding:20px}
               </Field>
               <Field>
                 <Label>Tax Group</Label>
-                <Select value={form.taxGroupId} onChange={(e) => setForm({ ...form, taxGroupId: e.target.value, tax: e.target.value ? 0 : form.tax })}>
-                  <option value="">No tax group</option>
+                <Select
+                  value={form.taxGroupId}
+                  disabled={!form.isTaxable}
+                  onChange={(e) => setForm({ ...form, taxGroupId: e.target.value, tax: e.target.value ? 0 : form.tax })}
+                >
+                  <option value="">
+                    {storeTax.rate > 0 ? `Store default — ${storeTax.name} ${storeTax.rate}%` : "Store default — no tax"}
+                  </option>
                   {taxGroups.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.rate}%)</option>)}
                 </Select>
               </Field>
               <Field>
-                <Label>Tax Rate Override (%)</Label>
-                <Input type="number" step="0.01" min={0} placeholder="Use store rate" value={form.tax || ""} onChange={(e) => setForm({ ...form, tax: Number(e.target.value) })} disabled={!!form.taxGroupId} />
+                <Label>Custom Tax Rate (%)</Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  min={0}
+                  placeholder="Use tax group / store default"
+                  value={form.tax || ""}
+                  onChange={(e) => setForm({ ...form, tax: Number(e.target.value) })}
+                  disabled={!form.isTaxable || !!form.taxGroupId}
+                />
               </Field>
               <div className="md:col-span-2">
                 <Label>Description</Label>
                 <Input placeholder="Optional description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
               </div>
               <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.trackStock} onChange={(e) => setForm({ ...form, trackStock: e.target.checked })} className="w-4 h-4 accent-sales" /> Track Stock</label>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isTaxable} onChange={(e) => setForm({ ...form, isTaxable: e.target.checked })} className="w-4 h-4 accent-sales" /> Taxable</label>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={form.isTaxable}
+                  onChange={(e) => setForm({ ...form, isTaxable: e.target.checked, ...(e.target.checked ? {} : { taxGroupId: "", tax: 0 }) })}
+                  className="w-4 h-4 accent-sales"
+                />
+                Taxable
+                <span className="text-xs text-slate-400">(uncheck for tax-exempt)</span>
+              </label>
+              {!form.isTaxable && (
+                <p className="md:col-span-4 text-xs text-slate-500">
+                  This product is marked tax-exempt — no tax will be added in POS or on documents.
+                </p>
+              )}
               {form.trackStock && (
                 <div className="md:col-span-4 border-t pt-3 mt-1">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Reorder Settings</p>
@@ -856,15 +903,20 @@ body{font-family:'Courier New',monospace;padding:20px}
               {/* Per-product selling units (editing only — units belong to a saved product) */}
               {editing && (
                 <div className="md:col-span-4 border-t pt-3 mt-1">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Selling Units <span className="normal-case font-normal text-slate-400">(e.g. 1 case = 24 pcs)</span></p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Selling Units <span className="normal-case font-normal text-slate-400">(e.g. 1 case = 24 pcs)</span></p>
+                  <p className="text-[11px] text-slate-400 mb-2">Base unit sells at the product selling price. Extra units can have their own price — leave price blank to use scale × base price.</p>
                   <div className="space-y-1.5 mb-2">
                     {productUnits.map((u) => (
-                      <div key={u.id} className="flex items-center gap-2 text-sm">
+                      <div key={u.id} className="flex items-center gap-2 text-sm flex-wrap">
                         {unitEditId === u.id ? (
                           <>
                             <Input className="!w-28" value={unitEdit.name} onChange={(e) => setUnitEdit({ ...unitEdit, name: e.target.value })} placeholder="Name" />
-                            <Input className="!w-20" type="number" step="0.01" value={unitEdit.scale} onChange={(e) => setUnitEdit({ ...unitEdit, scale: Number(e.target.value) })} title="Pieces per unit" />
-                            <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitEdit.isBase} onChange={(e) => setUnitEdit({ ...unitEdit, isBase: e.target.checked })} /> base</label>
+                            <Input className="!w-20" type="number" step="0.01" value={unitEdit.scale} onChange={(e) => setUnitEdit({ ...unitEdit, scale: Number(e.target.value) })} title="Base units per unit" />
+                            <Input className="!w-28" type="number" step="0.01" min={0} disabled={unitEdit.isBase}
+                              value={unitEdit.price}
+                              placeholder={unitEdit.isBase ? "Base price" : `Auto ${((Number(unitEdit.scale) || 1) * form.sellingPrice).toFixed(2)}`}
+                              onChange={(e) => setUnitEdit({ ...unitEdit, price: e.target.value })} title="Selling price for this unit" />
+                            <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitEdit.isBase} onChange={(e) => setUnitEdit({ ...unitEdit, isBase: e.target.checked, ...(e.target.checked ? { price: "" } : {}) })} /> base</label>
                             <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitEdit.isDefault} onChange={(e) => setUnitEdit({ ...unitEdit, isDefault: e.target.checked })} /> POS default</label>
                             <Button size="xs" onClick={() => saveUnitEdit(u.id)}>Save</Button>
                             <Button size="xs" variant="secondary" onClick={() => setUnitEditId(null)}>Cancel</Button>
@@ -873,9 +925,16 @@ body{font-family:'Courier New',monospace;padding:20px}
                           <>
                             <span className="font-medium w-28 truncate">{u.name}</span>
                             <span className="text-slate-500 dark:text-slate-400">× {u.scale}</span>
+                            <span className="text-xs text-slate-600 dark:text-slate-300 w-32">
+                              {u.isBase
+                                ? "Base price"
+                                : u.price != null
+                                  ? `Price MVR ${Number(u.price).toFixed(2)}`
+                                  : `Auto MVR ${(u.scale * form.sellingPrice).toFixed(2)}`}
+                            </span>
                             {u.isBase && <Badge variant="neutral">base</Badge>}
                             {u.isDefault && <Badge variant="primary">POS default</Badge>}
-                            <button type="button" className="text-sales text-xs font-medium" onClick={() => { setUnitEditId(u.id); setUnitEdit({ name: u.name, scale: u.scale, isBase: u.isBase, isDefault: u.isDefault }); }}>Edit</button>
+                            <button type="button" className="text-sales text-xs font-medium" onClick={() => { setUnitEditId(u.id); setUnitEdit({ name: u.name, scale: u.scale, price: u.price != null ? String(u.price) : "", isBase: u.isBase, isDefault: u.isDefault }); }}>Edit</button>
                             <button type="button" className="text-red-500 text-xs font-medium hover:text-red-700" onClick={() => deleteUnit(u.id)}>Delete</button>
                           </>
                         )}
@@ -883,10 +942,14 @@ body{font-family:'Courier New',monospace;padding:20px}
                     ))}
                     {productUnits.length === 0 && <p className="text-xs text-slate-400">No units defined — the product sells in single pieces.</p>}
                   </div>
-                  <div className="flex items-center gap-2 text-sm">
+                  <div className="flex items-center gap-2 text-sm flex-wrap">
                     <Input className="!w-28" value={unitDraft.name} onChange={(e) => setUnitDraft({ ...unitDraft, name: e.target.value })} placeholder="New unit name" />
-                    <Input className="!w-20" type="number" step="0.01" value={unitDraft.scale} onChange={(e) => setUnitDraft({ ...unitDraft, scale: Number(e.target.value) })} title="Pieces per unit" />
-                    <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitDraft.isBase} onChange={(e) => setUnitDraft({ ...unitDraft, isBase: e.target.checked })} /> base</label>
+                    <Input className="!w-20" type="number" step="0.01" value={unitDraft.scale} onChange={(e) => setUnitDraft({ ...unitDraft, scale: Number(e.target.value) })} title="Base units per unit" />
+                    <Input className="!w-28" type="number" step="0.01" min={0} disabled={unitDraft.isBase}
+                      value={unitDraft.price}
+                      placeholder={unitDraft.isBase ? "Base price" : `Auto ${((Number(unitDraft.scale) || 1) * form.sellingPrice).toFixed(2)}`}
+                      onChange={(e) => setUnitDraft({ ...unitDraft, price: e.target.value })} title="Selling price for this unit" />
+                    <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitDraft.isBase} onChange={(e) => setUnitDraft({ ...unitDraft, isBase: e.target.checked, ...(e.target.checked ? { price: "" } : {}) })} /> base</label>
                     <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitDraft.isDefault} onChange={(e) => setUnitDraft({ ...unitDraft, isDefault: e.target.checked })} /> POS default</label>
                     <Button size="xs" onClick={addUnit}>Add unit</Button>
                   </div>

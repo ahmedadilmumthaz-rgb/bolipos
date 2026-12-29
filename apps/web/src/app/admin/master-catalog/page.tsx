@@ -382,6 +382,7 @@ export default function AdminMasterCatalogPage() {
                 <datalist id="master-tax-rate-options">
                   {TAX_RATE_PRESETS.map((r) => <option key={r} value={r} />)}
                 </datalist>
+                <p className="text-[11px] text-slate-400 mt-1">Suggested rate — tenant lookup links a matching tax group or sets a product-level tax rate.</p>
               </div>
               <div className="flex items-end gap-6 pb-2">
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isTaxable} onChange={(e) => setForm({ ...form, isTaxable: e.target.checked })} className="w-4 h-4 accent-sales" /> Taxable</label>

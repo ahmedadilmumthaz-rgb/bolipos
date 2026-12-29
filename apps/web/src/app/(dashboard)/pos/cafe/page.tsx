@@ -8,6 +8,7 @@ import { AlertTriangle, Zap, Star, TrendingUp } from "lucide-react";
 import {formatCurrency} from "@/lib/currency";
 import {usePOS, type Product} from "@/lib/pos/usePOS";
 import ModifierModal from "@/components/pos/ModifierModal";
+import UnitModal from "@/components/pos/UnitModal";
 import PosCart from "@/components/pos/PosCart";
 import PosMobileCart from "@/components/pos/PosMobileCart";
 import PosShell from "@/components/pos/PosShell";
@@ -226,6 +227,17 @@ function CafePOSPageInner() {
           onToggle={pos.toggleModifier}
           onAdd={pos.addToCartWithModifiers}
           onCancel={() => pos.setModifierModal(null)}
+        />
+      )}
+
+      {pos.unitModal && (
+        <UnitModal
+          product={pos.unitModal.product}
+          onSelect={(unit) => {
+            pos.addToCartWithUnit(pos.unitModal!.product, unit);
+            pos.setUnitModal(null);
+          }}
+          onClose={() => pos.setUnitModal(null)}
         />
       )}
 
