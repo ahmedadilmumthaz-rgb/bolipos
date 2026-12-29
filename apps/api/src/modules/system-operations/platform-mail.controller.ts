@@ -1,12 +1,12 @@
-import { Controller, Post, Body, UseGuards, BadRequestException } from "@nestjs/common";
+﻿import { Controller, Post, Body, UseGuards, BadRequestException } from "@nestjs/common";
 import { AuthGuard } from "@nestjs/passport";
-import { Permissions } from "../../common/roles.guard";
+import { Permissions, RolesGuard } from "../../common/roles.guard";
 import { PERMISSIONS } from "../../common/permissions";
 import { MailService } from "../../common/mail.service";
 import { MailConfigError } from "../../common/mail.resolution";
 
 @Controller("platform")
-@UseGuards(AuthGuard("jwt"))
+@UseGuards(AuthGuard("jwt"), RolesGuard)
 export class PlatformMailController {
   constructor(private mailService: MailService) {}
 

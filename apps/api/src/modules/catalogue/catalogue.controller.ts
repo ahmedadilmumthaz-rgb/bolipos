@@ -6,6 +6,16 @@ import { TenantGuard } from "../../common/tenant.guard";
 import { PrismaService } from "../../common/prisma.service";
 import { AuthenticatedRequest } from "../../common/authenticated-request";
 
+const DEFAULT_UNITS = [
+  "pcs", "g", "kg", "ml", "l", "oz", "lb", "cup", "tbsp", "tsp",
+  "box", "pack", "bottle", "can", "glass", "plate", "dozen", "carton", "bag",
+];
+
+const DEFAULT_TAX_GROUPS = [
+  { name: "GST 8%", rate: 8 },
+  { name: "Zero-rated (0%)", rate: 0 },
+];
+
 @Permissions(PERMISSIONS.CAN_MANAGE_INVENTORY)
 @Controller()
 @UseGuards(AuthGuard("jwt"), TenantGuard)
@@ -35,7 +45,14 @@ export class CatalogueController {
 
   // ── Units ────────────────────────────────────────────────
   @Get("units")
-  findAllUnits(@Req() req: AuthenticatedRequest) {
+  async findAllUnits(@Req() req: AuthenticatedRequest) {
+    const existing = await this.prisma.unit.findMany({ where: { tenantId: req.tenantId }, orderBy: { name: "asc" } });
+    if (existing.length > 0) return existing;
+    // Every tenant starts with the standard unit list so product forms are
+    // immediately usable (editable/deletable in Settings → Catalogue).
+    await this.prisma.unit.createMany({
+      data: DEFAULT_UNITS.map((name) => ({ tenantId: req.tenantId, name })),
+    });
     return this.prisma.unit.findMany({ where: { tenantId: req.tenantId }, orderBy: { name: "asc" } });
   }
 
@@ -56,7 +73,13 @@ export class CatalogueController {
 
   // ── Tax Groups ───────────────────────────────────────────
   @Get("tax-groups")
-  findAllTaxGroups(@Req() req: AuthenticatedRequest) {
+  async findAllTaxGroups(@Req() req: AuthenticatedRequest) {
+    const existing = await this.prisma.taxGroup.findMany({ where: { tenantId: req.tenantId }, orderBy: { name: "asc" } });
+    if (existing.length > 0) return existing;
+    // Seed sensible defaults so the product form has tax groups to choose from.
+    await this.prisma.taxGroup.createMany({
+      data: DEFAULT_TAX_GROUPS.map((g) => ({ tenantId: req.tenantId, name: g.name, rate: g.rate })),
+    });
     return this.prisma.taxGroup.findMany({ where: { tenantId: req.tenantId }, orderBy: { name: "asc" } });
   }
 

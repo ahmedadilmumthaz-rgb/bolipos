@@ -91,11 +91,14 @@ export class AuthService {
     this.mailService.sendPlatformTemplate("welcome", data.email, { name: data.name, storeName: tenant.name, storeId, verificationLink })
       .catch((err) => console.error("Failed to send welcome email:", err));
 
+    const initialMode = data.businessType && BUSINESS_PRESETS[data.businessType]
+      ? BUSINESS_PRESETS[data.businessType].businessMode
+      : "retail";
     const outlet = await this.prisma.outlet.create({
       data: {
         tenantId: tenant.id,
         name: `${tenant.name} Main`,
-        type: "retail",
+        type: initialMode,
         code: await generateUniqueOutletCode(this.prisma),
       },
     });

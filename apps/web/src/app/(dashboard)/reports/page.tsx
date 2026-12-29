@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Banknote, BarChart3, ChefHat, ClipboardList, CreditCard, FileSpreadsheet, ReceiptText, TrendingUp, Trophy, User, Users, UtensilsCrossed } from "lucide-react";
 
-import {api} from "@/lib/api";
+import {api, cachedGet} from "@/lib/api";
 import {formatCurrency} from "@/lib/currency";
 import { Button, Card, StatCard, Tabs, Input, EmptyState, TableContainer, TableScroll, Table, THead, TBody, Tr, Th, Td, LoadingText } from "@/components/ui";
 
@@ -49,8 +49,18 @@ const TABS: { key: ReportTab; label: string; icon: ReactNode }[] = [
   { key: "employees", label: "Employees", icon: <Users className="w-5 h-5" /> },
 ];
 
+const DINING_MODES = ["cafe", "restaurant", "hybrid"];
+
 export default function ReportsPage() {
   const [tab, setTab] = useState<ReportTab>("overview");
+  const [businessMode, setBusinessMode] = useState<string>(() => {
+    try { return localStorage.getItem("businessMode") || "retail"; } catch { return "retail"; }
+  });
+  useEffect(() => {
+    cachedGet<any>("/settings").then((s) => { if (s?.businessMode) setBusinessMode(s.businessMode); }).catch(() => {});
+  }, []);
+  // Floor/Kitchen reports are only meaningful for dining-oriented modes.
+  const visibleTabs = TABS.filter((t) => !(t.key === "floor" || t.key === "kitchen") || DINING_MODES.includes(businessMode));
   const [startDate, setStartDate] = useState(() => {
     const d = new Date(); d.setDate(d.getDate() - 30); return d.toISOString().slice(0, 10);
   });
@@ -83,7 +93,7 @@ export default function ReportsPage() {
       </div>
 
       <div className="mb-6">
-        <Tabs tabs={TABS} active={tab} onChange={(k) => setTab(k as ReportTab)} />
+        <Tabs tabs={visibleTabs} active={tab} onChange={(k) => setTab(k as ReportTab)} />
       </div>
 
       {tab === "overview" && <OverviewTab startDate={startDate} endDate={endDate} onData={(d: SalesReport) => setReportData(d)} />}

@@ -1,11 +1,11 @@
-import { Controller, Get, Post, UseGuards } from "@nestjs/common";
+﻿import { Controller, Get, Post, UseGuards } from "@nestjs/common";
 import { AuthGuard } from "@nestjs/passport";
-import { Permissions } from "../../common/roles.guard";
+import { Permissions, RolesGuard } from "../../common/roles.guard";
 import { PERMISSIONS } from "../../common/permissions";
 import { SystemOperationsService } from "./system-operations.service";
 
 @Controller("platform/operations")
-@UseGuards(AuthGuard("jwt"))
+@UseGuards(AuthGuard("jwt"), RolesGuard)
 export class OperationsController {
   constructor(private systemOperationsService: SystemOperationsService) {}
 

@@ -5,8 +5,14 @@ import AuthInit from "@/components/AuthInit";
 import {PwaInstallPrompt} from "@/components/PwaInstallPrompt";
 
 export const metadata: Metadata = {
-  title: "BoliPOS — Dashboard",
-  description: "Restaurant & Retail POS SaaS Platform",
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://pos.boliflow.com"),
+  title: {
+    default: "BoliPOS — POS & Business Management",
+    template: "%s · BoliPOS",
+  },
+  description: "BoliPOS — all-in-one point of sale, inventory, purchasing, accounting, delivery and customer management for retail, food & beverage, spa and wholesale businesses.",
+  applicationName: "BoliPOS",
+  robots: { index: false, follow: false },
   manifest: "/manifest.json",
   icons: {
     icon: [

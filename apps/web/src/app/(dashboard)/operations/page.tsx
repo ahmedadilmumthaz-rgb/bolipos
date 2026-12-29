@@ -1,5 +1,7 @@
 ﻿"use client";
 
+import FeatureGate from "@/components/FeatureGate";
+
 import { useEffect, useState, useCallback } from "react";
 import { Activity, Banknote, ChefHat, Clock, Hourglass, ReceiptText, Sparkles, Users, UtensilsCrossed } from "lucide-react";
 
@@ -73,7 +75,7 @@ interface TimelineEvent {
   customerName?: string | null;
 }
 
-export default function OperationsPage() {
+function OperationsPageInner() {
   const [tables, setTables] = useState<OccTable[]>([]);
   const [occupancy, setOccupancy] = useState<Occupancy | null>(null);
   const [waitlist, setWaitlist] = useState<WaitlistEntry[]>([]);
@@ -274,4 +276,8 @@ export default function OperationsPage() {
       </Modal>
     </div>
   );
+}
+
+export default function OperationsPage() {
+  return <FeatureGate route="/operations"><OperationsPageInner /></FeatureGate>;
 }

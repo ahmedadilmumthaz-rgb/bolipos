@@ -1,4 +1,6 @@
-"use client";
+﻿"use client";
+
+import FeatureGate from "@/components/FeatureGate";
 
 import { useEffect, useMemo, useState } from "react";
 import { Factory } from "lucide-react";
@@ -78,7 +80,7 @@ function formatDate(iso: string): string {
   });
 }
 
-export default function ProductionPage() {
+function ProductionPageInner() {
   const [runs, setRuns] = useState<ProductionRun[]>([]);
   const [total, setTotal] = useState(0);
   const [recipeProducts, setRecipeProducts] = useState<RecipeProduct[]>([]);
@@ -204,7 +206,7 @@ export default function ProductionPage() {
                 ? formatCurrency(
                     selectedProduct.requirements.reduce((s, r) => s + r.costPrice * r.perUnit, 0)
                   )
-                : "—"}
+                : "â€”"}
             </p>
           </CardBody>
         </Card>
@@ -227,7 +229,7 @@ export default function ProductionPage() {
             <TBody>
               {runs.map((r) => (
                 <Tr key={r.id}>
-                  <Td className="font-medium">{r.product?.name || "—"}</Td>
+                  <Td className="font-medium">{r.product?.name || "â€”"}</Td>
                   <Td>{r.quantity}</Td>
                   <Td className="text-slate-500 dark:text-slate-400">{r.batchRef || "-"}</Td>
                   <Td>
@@ -236,7 +238,7 @@ export default function ProductionPage() {
                     </Badge>
                   </Td>
                   <Td className="text-slate-500 dark:text-slate-400">{formatDate(r.createdAt)}</Td>
-                  <Td className="text-slate-500 dark:text-slate-400">{r.createdByName || "—"}</Td>
+                  <Td className="text-slate-500 dark:text-slate-400">{r.createdByName || "â€”"}</Td>
                   <Td>
                     <Button variant="ghost" size="sm" onClick={() => setDetail(r)}>
                       Details
@@ -331,7 +333,7 @@ export default function ProductionPage() {
                   <p className="h-[var(--input-h)] flex items-center text-sm text-slate-500 dark:text-slate-400">
                     {selectedProduct.maxProducible > 0
                       ? selectedProduct.maxProducible
-                      : "0 — out of stock"}
+                      : "0 â€” out of stock"}
                   </p>
                 </div>
                 <div>
@@ -417,7 +419,7 @@ export default function ProductionPage() {
         open={!!detail}
         onClose={() => setDetail(null)}
         size="md"
-        title={`Production Run${detail ? ` — ${detail.product?.name || ""}` : ""}`}
+        title={`Production Run${detail ? ` â€” ${detail.product?.name || ""}` : ""}`}
         footer={
           <Button variant="secondary" onClick={() => setDetail(null)}>
             Close
@@ -485,4 +487,8 @@ export default function ProductionPage() {
       </Modal>
     </div>
   );
+}
+
+export default function ProductionPage() {
+  return <FeatureGate route="/production"><ProductionPageInner /></FeatureGate>;
 }

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import {usePathname} from "next/navigation";
 import type { ReactNode } from "react";
@@ -34,7 +34,7 @@ export const navSections: NavSection[] = [
   {
     section: "SALES",
     items: [
-      { label: "POS", icon: <ShoppingCart className="w-5 h-5" />, href: "/pos", modes: ["retail", "cafe", "restaurant", "wholesale", "hybrid"], module: "POS" },
+      { label: "POS", icon: <ShoppingCart className="w-5 h-5" />, href: "/pos", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "POS" },
       { label: "Sales History", icon: <ReceiptText className="w-5 h-5" />, href: "/sales", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"] },
       { label: "Invoices", icon: <FileText className="w-5 h-5" />, href: "/invoices", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"] },
       { label: "Quotes", icon: <ClipboardList className="w-5 h-5" />, href: "/quotes", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"] },
@@ -44,13 +44,13 @@ export const navSections: NavSection[] = [
   {
     section: "OPERATIONS",
     items: [
-      { label: "Table Layout", icon: <UtensilsCrossed className="w-5 h-5" />, href: "/tables", modes: ["cafe", "restaurant", "hybrid"], module: "POS" },
-      { label: "Operations", icon: <Activity className="w-5 h-5" />, href: "/operations", modes: ["cafe", "restaurant", "hybrid"], module: "POS" },
+      { label: "Table Layout", icon: <UtensilsCrossed className="w-5 h-5" />, href: "/tables", modes: ["cafe", "restaurant", "hybrid"], module: "Kitchen" },
+      { label: "Operations", icon: <Activity className="w-5 h-5" />, href: "/operations", modes: ["cafe", "restaurant", "hybrid"], module: "Kitchen" },
       { label: "Kitchen", icon: <ChefHat className="w-5 h-5" />, href: "/kitchen", modes: ["cafe", "restaurant", "hybrid"], module: "Kitchen" },
       { label: "Reservations", icon: <Calendar className="w-5 h-5" />, href: "/reservations", modes: ["restaurant", "spa", "hybrid"], module: "Reservations" },
-      { label: "QR Orders", icon: <Smartphone className="w-5 h-5" />, href: "/qr-orders", modes: ["restaurant", "hybrid"], module: "POS" },
+      { label: "QR Orders", icon: <Smartphone className="w-5 h-5" />, href: "/qr-orders", modes: ["restaurant", "hybrid"], module: "Kitchen" },
       { label: "Delivery", icon: <Bike className="w-5 h-5" />, href: "/delivery", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Delivery" },
-      { label: "Waiters", icon: <Shirt className="w-5 h-5" />, href: "/waiters", modes: ["restaurant", "hybrid"], module: "POS" },
+      { label: "Waiters", icon: <Shirt className="w-5 h-5" />, href: "/waiters", modes: ["restaurant", "hybrid"], module: "Kitchen" },
       { label: "Analytics", icon: <PieChart className="w-5 h-5" />, href: "/analytics", modes: ["cafe", "restaurant", "hybrid"], permission: "can_view_reports" },
       { label: "Outlets", icon: <Store className="w-5 h-5" />, href: "/outlets", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "POS" },
       { label: "Register", icon: <Banknote className="w-5 h-5" />, href: "/register-sessions", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "POS" },
@@ -62,19 +62,19 @@ export const navSections: NavSection[] = [
       { label: "Products", icon: <Package className="w-5 h-5" />, href: "/products", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"] },
       { label: "Categories", icon: <FolderOpen className="w-5 h-5" />, href: "/categories", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Inventory" },
       { label: "Global Catalog", icon: <Globe className="w-5 h-5" />, href: "/global-catalog", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Inventory" },
-      { label: "Inventory", icon: <ClipboardList className="w-5 h-5" />, href: "/inventory", modes: ["retail", "cafe", "restaurant", "wholesale", "hybrid"], module: "Inventory" },
-      { label: "Outlet Requests", icon: <ArrowLeftRight className="w-5 h-5" />, href: "/inventory/outlet-requests", modes: ["retail", "cafe", "restaurant", "wholesale", "hybrid"], module: "Inventory" },
-      { label: "Stock Alerts", icon: <TriangleAlert className="w-5 h-5" />, href: "/stock-alerts", modes: ["retail", "cafe", "restaurant", "wholesale", "hybrid"], module: "Inventory" },
-      { label: "Inventory Integrity", icon: <ShieldCheck className="w-5 h-5" />, href: "/inventory/integrity", modes: ["retail", "cafe", "restaurant", "wholesale", "hybrid"], module: "Inventory" },
+      { label: "Inventory", icon: <ClipboardList className="w-5 h-5" />, href: "/inventory", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Inventory" },
+      { label: "Outlet Requests", icon: <ArrowLeftRight className="w-5 h-5" />, href: "/inventory/outlet-requests", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Inventory" },
+      { label: "Stock Alerts", icon: <TriangleAlert className="w-5 h-5" />, href: "/stock-alerts", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Inventory" },
+      { label: "Inventory Integrity", icon: <ShieldCheck className="w-5 h-5" />, href: "/inventory/integrity", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Inventory" },
       { label: "Ingredients", icon: <Soup className="w-5 h-5" />, href: "/ingredients", modes: ["cafe", "restaurant", "hybrid"], module: "Inventory" },
       { label: "Production", icon: <Factory className="w-5 h-5" />, href: "/production", modes: ["cafe", "restaurant", "hybrid"], module: "Inventory" },
-      { label: "Purchasing", icon: <ClipboardList className="w-5 h-5" />, href: "/purchasing", modes: ["retail", "cafe", "restaurant", "wholesale", "hybrid"], module: "Purchasing" },
-{ label: "Replenishment", icon: <Sparkles className="w-5 h-5" />, href: "/purchasing/replenishment", modes: ["retail", "cafe", "restaurant", "wholesale", "hybrid"], module: "Purchasing" },
-      { label: "RFQs & Quotes", icon: <Scale className="w-5 h-5" />, href: "/rfqs", modes: ["retail", "cafe", "restaurant", "wholesale", "hybrid"], module: "Purchasing" },
-      { label: "Supplier Analytics", icon: <TrendingUp className="w-5 h-5" />, href: "/purchasing/analytics", modes: ["retail", "cafe", "restaurant", "wholesale", "hybrid"], module: "Purchasing", permission: "can_view_reports" },
-      { label: "Credit Notes", icon: <ReceiptText className="w-5 h-5" />, href: "/credit-notes", modes: ["retail", "cafe", "restaurant", "wholesale", "hybrid"], module: "Purchasing" },
-      { label: "Purchase Requests", icon: <NotebookPen className="w-5 h-5" />, href: "/purchase-requests", modes: ["retail", "cafe", "restaurant", "wholesale", "hybrid"], module: "Purchasing" },
-      { label: "Suppliers", icon: <Factory className="w-5 h-5" />, href: "/suppliers", modes: ["retail", "cafe", "restaurant", "wholesale", "hybrid"], module: "Purchasing" },
+      { label: "Purchasing", icon: <ClipboardList className="w-5 h-5" />, href: "/purchasing", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Purchasing" },
+{ label: "Replenishment", icon: <Sparkles className="w-5 h-5" />, href: "/purchasing/replenishment", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Purchasing" },
+      { label: "RFQs & Quotes", icon: <Scale className="w-5 h-5" />, href: "/rfqs", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Purchasing" },
+      { label: "Supplier Analytics", icon: <TrendingUp className="w-5 h-5" />, href: "/purchasing/analytics", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Purchasing", permission: "can_view_reports" },
+      { label: "Credit Notes", icon: <ReceiptText className="w-5 h-5" />, href: "/credit-notes", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Purchasing" },
+      { label: "Purchase Requests", icon: <NotebookPen className="w-5 h-5" />, href: "/purchase-requests", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Purchasing" },
+      { label: "Suppliers", icon: <Factory className="w-5 h-5" />, href: "/suppliers", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], module: "Purchasing" },
     ],
   },
   {
@@ -163,7 +163,9 @@ export default function Sidebar({
               <NavLink item={dashboardItem} pathname={pathname} collapsed={collapsed} />
               {navSections.map((section) => {
                 const visibleItems = section.items.filter((item) => {
-                  if (businessMode && !item.modes.includes(businessMode)) return false;
+                  // While the business mode is loading, only mode-agnostic
+                  // sections stay hidden; never flash restaurant features in retail.
+                  if (item.modes && (!businessMode || !item.modes.includes(businessMode))) return false;
                   if (enabledModules && item.module && !enabledModules.includes(item.module)) return false;
                   if (item.permission && !userPerms.includes(item.permission)) return false;
                   return true;
@@ -200,7 +202,7 @@ export default function Sidebar({
               <div className="bg-white/5 rounded-2xl p-4">
                 <p className="text-xs text-slate-400 uppercase">Business Mode</p>
                 <h3 className="font-semibold mt-2 capitalize">{modeLabel}</h3>
-                <p className="text-sm text-slate-400">{businessMode || "—"}</p>
+                <p className="text-sm text-slate-400">{businessMode || "â€”"}</p>
                 {currentTenant?.storeId && (
                   <div className="mt-3 pt-3 border-t border-white/10">
                     <p className="text-xs text-slate-400 uppercase">Store ID</p>

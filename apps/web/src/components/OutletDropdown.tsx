@@ -47,6 +47,9 @@ export function useCurrentOutlet() {
   const switchOutlet = useCallback((id: string) => {
     setCurrentId(id);
     localStorage.setItem("currentOutletId", id);
+    // Outlet scoped settings (business mode, tax, receipts, modules…) change
+    // with the outlet — reload so every page picks up fresh data.
+    try { window.location.reload(); } catch { /* ignore */ }
   }, []);
 
   const current = outlets.find((o) => o.id === currentId);

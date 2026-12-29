@@ -24,7 +24,6 @@ export const PERMISSIONS = {
   CAN_ADJUST_INVENTORY: "can_adjust_inventory",
   CAN_MANAGE_USERS: "can_manage_users",
   CAN_MANAGE_SETTINGS: "can_manage_settings",
-  CAN_MANAGE_GLOBAL_CATALOG: "can_manage_global_catalog",
   CAN_MANAGE_PLATFORM: "can_manage_platform",
 } as const;
 
@@ -45,8 +44,8 @@ const ALL = Object.values(PERMISSIONS);
 // Default permissions per role — can be overridden per user
 export const ROLE_PERMISSIONS: Record<string, Permission[]> = {
   platform_admin: ALL,
-  administrator: ALL.filter((p) => p !== PERMISSIONS.CAN_MANAGE_GLOBAL_CATALOG && p !== PERMISSIONS.CAN_MANAGE_PLATFORM),
-  owner: ALL.filter((p) => p !== PERMISSIONS.CAN_MANAGE_GLOBAL_CATALOG && p !== PERMISSIONS.CAN_MANAGE_PLATFORM),
+  administrator: ALL.filter((p) => p !== PERMISSIONS.CAN_MANAGE_PLATFORM),
+  owner: ALL.filter((p) => p !== PERMISSIONS.CAN_MANAGE_PLATFORM),
   manager: [
     PERMISSIONS.CAN_REFUND,
     PERMISSIONS.CAN_VOID,

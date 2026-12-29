@@ -33,20 +33,29 @@ export class OutletsService {
       if (existingCount >= maxOutlets) {
         throw new BadRequestException(`Outlet limit reached (${maxOutlets}). Upgrade your plan to add more outlets.`);
       }
+      const tenantSettings = await tx.tenantSettings.findUnique({ where: { tenantId }, select: { businessMode: true } });
+      const outletType = data.type || tenantSettings?.businessMode || "retail";
       const outlet = await tx.outlet.create({
-        data: { ...data, tenantId, type: data.type || "retail", code: await generateUniqueOutletCode(tx) },
+        data: { ...data, tenantId, type: outletType, code: await generateUniqueOutletCode(tx) },
       });
       await seedOutletSettings(tx, outlet.id, tenantId);
+      // The outlet's type is its business mode context.
+      await tx.outletSettings.updateMany({ where: { outletId: outlet.id }, data: { businessMode: outletType } });
       return outlet;
     });
   }
 
   async update(id: string, tenantId: string, data: { name?: string; type?: string; address?: string; phone?: string; settings?: string; isActive?: boolean }) {
     await this.findOne(id, tenantId);
-    return this.prisma.outlet.update({
+    const outlet = await this.prisma.outlet.update({
       where: { id },
       data,
     });
+    // Changing the outlet type also switches that outlet's business mode.
+    if (data.type) {
+      await this.prisma.outletSettings.updateMany({ where: { outletId: id }, data: { businessMode: data.type } });
+    }
+    return outlet;
   }
 
   async remove(id: string, tenantId: string) {

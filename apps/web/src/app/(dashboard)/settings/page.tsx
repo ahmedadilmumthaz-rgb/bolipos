@@ -75,7 +75,7 @@ const BUSINESS_MODES = [
   { value: "retail", label: "Retail Shop", desc: "Product sales, inventory, barcode scanning" },
   { value: "restaurant", label: "Restaurant", desc: "Table management, kitchen display, reservations" },
   { value: "cafe", label: "Cafe", desc: "Counter service, quick orders, tables optional" },
-  { value: "spa", label: "Spa", desc: "Appointment booking, service packages" },
+  { value: "spa", label: "Spa & Wellness", desc: "Appointment booking, service packages and retail products" },
   { value: "wholesale", label: "Wholesale", desc: "Bulk pricing, purchase orders, supplier management" },
   { value: "hybrid", label: "Hybrid", desc: "Mix of retail and restaurant features" },
 ];
@@ -269,6 +269,9 @@ export default function SettingsPage() {
         quickCashAmounts: data.quickCashAmounts || JSON.stringify([100, 200, 500, 1000, 2000, 5000]),
       });
       reset(data);
+      window.dispatchEvent(new CustomEvent("settings:updated", {
+        detail: { businessMode: data.businessMode, enabledModules: enabledMods },
+      }));
       toast("Settings saved!", "success");
     } catch (err: any) {
       console.error("Settings save error:", err);
@@ -960,7 +963,7 @@ export default function SettingsPage() {
             <div className="flex gap-2 mb-4">
               {(["brands", "units", "taxgroups", "groups"] as const).map((t) => (
                 <FilterChip key={t} active={catalogueTab === t} onClick={() => setCatalogueTab(t)}>
-                  {t === "brands" ? "Brands" : t === "units" ? "Units" : "Tax Groups"}
+                  {t === "brands" ? "Brands" : t === "units" ? "Units" : t === "taxgroups" ? "Tax Groups" : "Customer Groups"}
                 </FilterChip>
               ))}
             </div>
@@ -976,8 +979,8 @@ export default function SettingsPage() {
                     className="w-24" />
                 )}
                 {catalogueTab === "groups" && (
-                  <Input type="number" placeholder="Rate %" value={catNewRate || ""} onChange={(e) => setCatNewRate(Number(e.target.value))}
-                    className="w-24" />
+                  <Input type="number" placeholder="Discount %" value={catNewRate || ""} onChange={(e) => setCatNewRate(Number(e.target.value))}
+                    className="w-28" />
                 )}
                 <Button size="sm" onClick={async () => {
                   if (!catNewName.trim()) return;
@@ -1004,12 +1007,14 @@ export default function SettingsPage() {
                     {catEditId === item.id ? (
                       <div className="flex items-center gap-2 flex-1">
                         <Input className="!py-1" value={catEditName} onChange={(e) => setCatEditName(e.target.value)} />
-                        {catalogueTab === "taxgroups" && <Input className="!w-20 !py-1" type="number" value={catEditRate} onChange={(e) => setCatEditRate(Number(e.target.value))} />}
+                        {catalogueTab === "taxgroups" && <Input className="!w-20 !py-1" type="number" placeholder="Rate %" value={catEditRate} onChange={(e) => setCatEditRate(Number(e.target.value))} />}
+                        {catalogueTab === "groups" && <Input className="!w-24 !py-1" type="number" placeholder="Discount %" value={catEditRate} onChange={(e) => setCatEditRate(Number(e.target.value))} />}
                         <Button size="xs" onClick={async () => {
                           try {
                             const ep = catalogueTab === "brands" ? "/brands" : catalogueTab === "units" ? "/units" : catalogueTab === "taxgroups" ? "/tax-groups" : "/customer-groups";
                             const body: any = { name: catEditName.trim() };
                             if (catalogueTab === "taxgroups") body.rate = catEditRate;
+                            if (catalogueTab === "groups") body.discountPct = catEditRate;
                             await api.put(`${ep}/${item.id}`, body);
                             const refresh = await api.get<any[]>(ep);
                             if (catalogueTab === "brands") setBrands(refresh);
@@ -1026,7 +1031,7 @@ export default function SettingsPage() {
                       <>
                         <span className="text-sm font-medium">{item.name}{catalogueTab === "taxgroups" ? ` (${item.rate}%)` : catalogueTab === "groups" ? ` (${item.discountPct}% off)` : ""}</span>
                         <div className="flex items-center gap-1">
-                          <Button variant="ghost" size="xs" className="text-sales hover:text-sales" onClick={() => { setCatEditId(item.id); setCatEditName(item.name); setCatEditRate(item.rate || 0); }}>Rename</Button>
+                          <Button variant="ghost" size="xs" className="text-sales hover:text-sales" onClick={() => { setCatEditId(item.id); setCatEditName(item.name); setCatEditRate(catalogueTab === "groups" ? (item.discountPct || 0) : (item.rate || 0)); }}>Edit</Button>
                           <Button variant="ghost" size="xs" className="text-red-500 hover:text-red-700" onClick={async () => {
                             try {
                               const ep = catalogueTab === "brands" ? "/brands" : catalogueTab === "units" ? "/units" : catalogueTab === "taxgroups" ? "/tax-groups" : "/customer-groups";

@@ -5,6 +5,7 @@ import { Banknote, BarChart3, Bike, BookOpen, Bookmark, Building2, Calendar, Che
 
 import {useRouter} from "next/navigation";
 import { Input, Badge } from "@/components/ui";
+import { isRouteAllowed } from "@/lib/featureAccess";
 
 interface Command {
   id: string;
@@ -56,7 +57,15 @@ const commands: Command[] = [
   { id: "waiters", label: "Waiters", href: "/waiters", icon: <Shirt className="w-5 h-5" />, section: "OPERATIONS", keywords: ["staff", "server"] },
 ];
 
-export default function CommandPalette() {
+export default function CommandPalette({
+  businessMode = null,
+  enabledModules = null,
+  userPerms = [],
+}: {
+  businessMode?: string | null;
+  enabledModules?: string[] | null;
+  userPerms?: string[];
+}) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -83,13 +92,18 @@ export default function CommandPalette() {
     }
   }, [open]);
 
+  // Only show pages that exist for this business mode, enabled modules and
+  // the user's permissions (retail mode must not expose restaurant pages).
+  const allowedCommands = commands.filter((c) =>
+    isRouteAllowed(c.href, { businessMode, enabledModules, userPerms })
+  );
   const filtered = query
-    ? commands.filter(
+    ? allowedCommands.filter(
         (c) =>
           c.label.toLowerCase().includes(query.toLowerCase()) ||
           c.keywords.some((k) => k.includes(query.toLowerCase()))
       ).slice(0, 10)
-    : commands.slice(0, 10);
+    : allowedCommands.slice(0, 10);
 
   const navigate = useCallback(
     (href: string) => {

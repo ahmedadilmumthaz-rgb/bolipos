@@ -1,7 +1,7 @@
 {
   "name": "BoliPOS POS",
   "short_name": "BoliPOS",
-  "description": "Restaurant & Retail POS SaaS Platform",
+  "description": "POS, inventory, purchasing, accounting and customer management in one platform",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#F8FAFC",

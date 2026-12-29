@@ -107,7 +107,9 @@ export class SecurityAuditService {
     // Unprotected tenant-scoped controllers (auth + tenant guard but no role/permission metadata).
     // A small baseline of universally-accessible controllers (notifications, customer display) is excluded.
     const BASELINE = ["notifications/notifications.controller.ts", "customer-display/customer-display.controller.ts"];
-    const isTenantScoped = (rel: string) => /controller/.test(rel) && !/platform|master-products|master-catalog|portal|public/i.test(rel);
+    const isTenantScoped = (rel: string) =>
+      /controller/.test(rel) &&
+      !/platform|master-products|master-catalog|portal|public|(^|\/)site\/|health\.controller/i.test(rel);
     const tenantScopedControllers = endpointMappings.filter((e) => isTenantScoped(e.controller));
     const tenantScopedUnprotected = tenantScopedControllers.filter((e) =>
       e.permissions.length === 0 && e.roles.length === 0 && !BASELINE.some((b) => e.controller.endsWith(b))
@@ -183,7 +185,7 @@ export class SecurityAuditService {
 
       let classification: "tenant-scoped" | "platform" | "supplier-portal" | "public" | "review";
       if (!auth) {
-        const isKnownPublic = /public|supplier-portal-auth|portal-auth/i.test(rel);
+        const isKnownPublic = /public|supplier-portal-auth|portal-auth|(^|\/)site\/|health\.controller/i.test(rel);
         classification = isKnownPublic ? "public" : "review";
       } else if (tenantGuard) {
         classification = "tenant-scoped";

@@ -812,6 +812,7 @@ body{font-family:'Courier New',monospace;padding:20px}
               <Field><Input type="number" placeholder="Stock" value={form.stock || ""} onChange={(e) => setForm({ ...form, stock: Number(e.target.value) })} /></Field>
               <Field><Input placeholder="Tags (comma separated)" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} /></Field>
               <Field>
+                <Label>Unit</Label>
                 <Select value={form.unitId} onChange={(e) => setForm({ ...form, unitId: e.target.value })}>
                   <option value="">No unit</option>
                   {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}

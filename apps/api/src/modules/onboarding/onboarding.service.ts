@@ -9,13 +9,14 @@ export interface BusinessPreset {
 }
 
 export const BUSINESS_PRESETS: Record<string, BusinessPreset> = {
-  restaurant: { label: "Restaurant", businessMode: "restaurant", modules: ["POS", "Kitchen", "Reservations", "Delivery", "Inventory"], description: "Tables, kitchen display, reservations, waitlist and QR ordering." },
-  cafe: { label: "Café", businessMode: "cafe", modules: ["POS", "Kitchen", "Inventory", "Delivery"], description: "Point of sale, kitchen, inventory and takeaway delivery." },
-  retail: { label: "Retail Store", businessMode: "retail", modules: ["POS", "Inventory", "Purchasing", "Delivery"], description: "POS, barcode inventory, replenishment and delivery." },
-  hardware: { label: "Hardware Store", businessMode: "retail", modules: ["POS", "Inventory", "Purchasing", "Delivery", "Accounting", "AssetManagement"], description: "Retail plus credit control, purchasing and fixed assets." },
-  wholesale: { label: "Wholesale Distributor", businessMode: "wholesale", modules: ["POS", "Inventory", "Purchasing", "Delivery", "Accounting"], description: "AR, RFQ, supplier portal, purchasing and delivery." },
-  trading: { label: "General Trading", businessMode: "wholesale", modules: ["POS", "Inventory", "Purchasing", "Accounting"], description: "Purchasing, credit control and accounting." },
-  service: { label: "Service Business", businessMode: "hybrid", modules: ["POS", "Accounting", "AssetManagement"], description: "Invoicing, quotes, AR and fixed assets." },
+  restaurant: { label: "Restaurant", businessMode: "restaurant", modules: ["POS", "Kitchen", "Reservations", "Delivery", "Inventory", "Customers", "Loyalty"], description: "Tables, kitchen display, reservations, waitlist and QR ordering." },
+  cafe: { label: "Café", businessMode: "cafe", modules: ["POS", "Kitchen", "Inventory", "Delivery", "Customers", "Loyalty"], description: "Point of sale, kitchen, inventory and takeaway delivery." },
+  spa: { label: "Spa & Wellness", businessMode: "spa", modules: ["POS", "Inventory", "Reservations", "Delivery", "Customers", "Loyalty", "Accounting"], description: "Appointments, services, packages, POS and client records." },
+  retail: { label: "Retail Store", businessMode: "retail", modules: ["POS", "Inventory", "Purchasing", "Delivery", "Customers", "Loyalty"], description: "POS, barcode inventory, replenishment, customers and delivery." },
+  hardware: { label: "Hardware Store", businessMode: "retail", modules: ["POS", "Inventory", "Purchasing", "Delivery", "Accounting", "AssetManagement", "Customers"], description: "Retail plus credit control, purchasing and fixed assets." },
+  wholesale: { label: "Wholesale Distributor", businessMode: "wholesale", modules: ["POS", "Inventory", "Purchasing", "Delivery", "Accounting", "Customers"], description: "AR, RFQ, supplier portal, purchasing and delivery." },
+  trading: { label: "General Trading", businessMode: "wholesale", modules: ["POS", "Inventory", "Purchasing", "Accounting", "Customers"], description: "Purchasing, credit control and accounting." },
+  service: { label: "Service Business", businessMode: "hybrid", modules: ["POS", "Accounting", "AssetManagement", "Customers"], description: "Invoicing, quotes, AR and fixed assets." },
 };
 
 @Injectable()
@@ -54,6 +55,16 @@ export class OnboardingService {
     await this.prisma.tenant.update({
       where: { id: tenantId },
       data: { businessType, modules: preset.modules },
+    });
+    // Keep outlet settings aligned with the chosen business mode so the
+    // sidebar/navigation immediately reflect it for outlet-scoped sessions.
+    await this.prisma.outletSettings.updateMany({
+      where: { tenantId },
+      data: { businessMode: preset.businessMode },
+    });
+    await this.prisma.outlet.updateMany({
+      where: { tenantId },
+      data: { type: preset.businessMode },
     });
 
     let seeded: Record<string, number> | null = null;

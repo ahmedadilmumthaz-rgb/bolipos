@@ -1,11 +1,30 @@
-import type {Metadata} from "next";
+import type { Metadata } from "next";
+
+const title = "BoliPOS — POS, Inventory & Business Management";
+const description =
+  "One platform for point of sale, inventory, purchasing, accounting, delivery and customer management — built for retail shops, restaurants, cafes, spas, wholesalers and service businesses.";
 
 export const metadata: Metadata = {
-  title: "BoliPOS POS — Point of Sale for Every Business",
-  description: "Modern cloud-based POS system for retail, restaurant, cafe, and wholesale businesses. Multi-tenant, offline-capable, with real-time reporting.",
-  openGraph: { title: "BoliPOS POS", description: "Modern cloud-based POS system for every business" },
+  title,
+  description,
+  alternates: { canonical: "/home" },
+  robots: { index: true, follow: true },
+  openGraph: {
+    title,
+    description,
+    url: "/home",
+    siteName: "BoliPOS",
+    type: "website",
+    images: [{ url: "/icons/icon-512.png", width: 512, height: 512, alt: "BoliPOS" }],
+  },
+  twitter: {
+    card: "summary",
+    title,
+    description,
+    images: ["/icons/icon-512.png"],
+  },
 };
 
-export default function HomeLayout({children}: { children: React.ReactNode }) {
-  return <>{children}</>;
+export default function HomeLayout({ children }: { children: React.ReactNode }) {
+  return children;
 }

@@ -1,11 +1,11 @@
-import {
+﻿import {
   Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards, NotFoundException,
   BadRequestException, Res, UploadedFile, UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { AuthGuard } from "@nestjs/passport";
 import { Response } from "express";
-import { Permissions } from "../../common/roles.guard";
+import { Permissions, RolesGuard } from "../../common/roles.guard";
 import { PERMISSIONS } from "../../common/permissions";
 import { PrismaService } from "../../common/prisma.service";
 import { parseCsvLine, toCsv } from "../../common/csv.util";
@@ -49,7 +49,7 @@ function round2(n: number) {
 }
 
 @Controller("platform/master-products")
-@UseGuards(AuthGuard("jwt"))
+@UseGuards(AuthGuard("jwt"), RolesGuard)
 export class MasterCatalogController {
   constructor(private prisma: PrismaService) {}
 
@@ -67,7 +67,7 @@ export class MasterCatalogController {
         { tags: { contains: term, mode: "insensitive" } },
       ];
       // Barcode scans may include leading zeros the stored barcode doesn't have
-      // (or vice versa) — also match the zero-stripped code.
+      // (or vice versa) â€” also match the zero-stripped code.
       const stripped = term.replace(/^0+/, "");
       if (stripped && stripped !== term) {
         or.push({ barcode: { contains: stripped, mode: "insensitive" } });
@@ -171,7 +171,7 @@ export class MasterCatalogController {
     return this.prisma.masterProduct.delete({ where: { id } });
   }
 
-  // ── Bulk operations ─────────────────────────────────────
+  // â”€â”€ Bulk operations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   @Post("bulk-delete")
   @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
@@ -239,7 +239,7 @@ export class MasterCatalogController {
     return { count };
   }
 
-  // ── CSV import (preview + merge/skip duplicate barcodes) ─
+  // â”€â”€ CSV import (preview + merge/skip duplicate barcodes) â”€
 
   @Post("import")
   @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)

@@ -301,11 +301,11 @@ export default function DashboardPage() {
             <h2 className="text-lg font-bold mb-4 dark:text-slate-100">Quick Actions</h2>
             <div className="grid grid-cols-2 gap-3">
               {[
-                { icon: <ShoppingCart className="w-5 h-5" />, label: "New Sale", href: "/pos" },
-                { icon: <Calendar className="w-5 h-5" />, label: "Reservations", href: "/reservations" },
-                { icon: <Package className="w-5 h-5" />, label: "Inventory", href: "/inventory" },
-                { icon: <Users className="w-5 h-5" />, label: "Customers", href: "/customers" },
-              ].map((action) => (
+                { icon: <ShoppingCart className="w-5 h-5" />, label: "New Sale", href: "/pos", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"] },
+                { icon: <Calendar className="w-5 h-5" />, label: "Reservations", href: "/reservations", modes: ["restaurant", "spa", "hybrid"] },
+                { icon: <Package className="w-5 h-5" />, label: "Inventory", href: "/inventory", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"] },
+                { icon: <Users className="w-5 h-5" />, label: "Customers", href: "/customers", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"] },
+              ].filter((a) => a.modes.includes(businessMode)).map((action) => (
                 <a key={action.label} href={action.href}
                   className="bg-sales-light rounded-xl p-4 text-center hover:bg-sales-light transition block dark:bg-slate-700/40 dark:hover:bg-slate-700">
                   <span className="text-xl">{action.icon}</span>

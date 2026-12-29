@@ -1,4 +1,6 @@
-"use client";
+﻿"use client";
+
+import FeatureGate from "@/components/FeatureGate";
 
 import { useEffect, useState, useMemo } from "react";
 import {api} from "@/lib/api";
@@ -37,7 +39,7 @@ const STATUS_CONFIG: Record<string, { label: string; bg: string; text: string }>
   waiting_payment: { label: "Waiting Payment", bg: "bg-orange-500", text: "bg-white/20" },
 };
 
-export default function RestaurantPOSPage() {
+function RestaurantPOSPageInner() {
   const pos = usePOS();
   const {toast} = useToast();
   const [showScanner, setShowScanner] = useState(false);
@@ -300,7 +302,7 @@ export default function RestaurantPOSPage() {
         <Modal
           open
           onClose={() => pos.setVariantModal(null)}
-          title={`Select Variant — ${vm.product.name}`}
+          title={`Select Variant â€” ${vm.product.name}`}
           size="sm"
           footer={
             <Button variant="secondary" onClick={() => pos.setVariantModal(null)}>Cancel</Button>
@@ -336,4 +338,8 @@ export default function RestaurantPOSPage() {
       />
     </div>
   );
+}
+
+export default function RestaurantPOSPage() {
+  return <FeatureGate route="/pos/restaurant"><RestaurantPOSPageInner /></FeatureGate>;
 }

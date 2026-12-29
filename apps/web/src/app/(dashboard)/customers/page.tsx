@@ -64,20 +64,31 @@ export default function CustomersPage() {
     setFormErrors("");
     if (!form.name.trim()) { setFormErrors("Name is required"); return; }
     try {
+      const payload = {
+        name: form.name.trim(),
+        phone: form.phone.trim() || null,
+        email: form.email.trim() || null,
+        address: form.address.trim() || null,
+        gstTin: form.gstTin.trim() || null,
+        groupId: form.groupId || null,
+        creditLimit: Number(form.creditLimit) || 0,
+        loyaltyPoints: Number(form.loyaltyPoints) || 0,
+        notes: form.notes.trim() || null,
+      };
       if (editing) {
-        const updated = await api.put<Customer>(`/customers/${editing.id}`, form);
+        const updated = await api.put<Customer>(`/customers/${editing.id}`, payload);
         setCustomers(customers.map((c) => (c.id === editing.id ? updated : c)));
       } else {
-        const created = await api.post<Customer>("/customers", form);
+        const created = await api.post<Customer>("/customers", payload);
         setCustomers([created, ...customers]);
       }
       setShowForm(false);
       setEditing(null);
       resetForm();
       toast(editing ? "Customer updated!" : "Customer created!", "success");
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to save customer", err);
-      toast("Failed to save customer", "error");
+      toast(err?.message || "Failed to save customer", "error");
     }
   };
 

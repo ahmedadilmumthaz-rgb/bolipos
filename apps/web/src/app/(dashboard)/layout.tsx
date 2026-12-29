@@ -39,7 +39,9 @@ export default function DashboardLayout({children}: { children: React.ReactNode 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [authed, setAuthed] = useState(false);
-  const [businessMode, setBusinessMode] = useState<string | null>(null);
+  const [businessMode, setBusinessMode] = useState<string | null>(() => {
+    try { return localStorage.getItem("businessMode"); } catch { return null; }
+  });
   const currentUser = useAuth((s) => s.user);
   const currentTenant = useAuth((s) => s.tenant);
   const storedPerms = currentUser?.permissions ? JSON.parse(currentUser.permissions) : null;
@@ -120,12 +122,28 @@ export default function DashboardLayout({children}: { children: React.ReactNode 
     }
 
     cachedGet<any>("/settings").then((s) => {
-      setBusinessMode(s.businessMode);
+      const mode = s.businessMode || "retail";
+      setBusinessMode(mode);
+      try { localStorage.setItem("businessMode", mode); } catch {}
       setCurrency(s.currency || "MVR");
       if (s.enabledModules) {
         try { setEnabledModules(JSON.parse(s.enabledModules)); } catch {}
       }
-    }).catch(() => {});
+    }).catch(() => {
+      setBusinessMode((prev) => prev || "retail");
+    });
+    const onSettingsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent).detail || {};
+      if (detail.businessMode) {
+        setBusinessMode(detail.businessMode);
+        try { localStorage.setItem("businessMode", detail.businessMode); } catch {}
+      }
+      if (Array.isArray(detail.enabledModules)) setEnabledModules(detail.enabledModules);
+      else if (detail.enabledModules) {
+        try { setEnabledModules(JSON.parse(detail.enabledModules)); } catch {}
+      }
+    };
+    window.addEventListener("settings:updated", onSettingsUpdated);
     cachedGet<any>("/register/status").then(setRegisterStatus).catch(() => {});
     useAuth.getState().fetchProfile();
 
@@ -162,6 +180,7 @@ export default function DashboardLayout({children}: { children: React.ReactNode 
     return () => {
       clearInterval(pendingInterval);
       document.removeEventListener("keydown", shortcutHandler);
+      window.removeEventListener("settings:updated", onSettingsUpdated);
     };
   }, [router]);
 
@@ -217,8 +236,8 @@ export default function DashboardLayout({children}: { children: React.ReactNode 
           <ToastProvider>{children}</ToastProvider>
 
           <ShortcutsModal open={showShortcuts} onClose={() => setShowShortcuts(false)} />
-          <CommandPalette />
-          <Fab />
+          <CommandPalette businessMode={businessMode} enabledModules={enabledModules} userPerms={userPerms} />
+          <Fab businessMode={businessMode} />
         </div>
       </main>
     </div>

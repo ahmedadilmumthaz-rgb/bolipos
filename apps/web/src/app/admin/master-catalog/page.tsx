@@ -23,6 +23,9 @@ const PRODUCT_TYPES = [
 
 const COLOR_OPTIONS = ["#6366f1", "#22c55e", "#f97316", "#ef4444", "#8b5cf6", "#ec4899", "#06b6d4", "#eab308", "#14b8a6", "#f59e0b"];
 
+const STANDARD_UNITS = ["pcs", "g", "kg", "ml", "l", "oz", "lb", "cup", "tbsp", "tsp", "box", "pack", "bottle", "can", "glass", "plate", "dozen", "carton", "bag"];
+const TAX_RATE_PRESETS = [0, 5, 8, 10, 12, 15];
+
 interface MasterForm {
   barcode: string; name: string; brand: string; category: string; description: string; imageUrl: string;
   sku: string; type: string; unit: string;
@@ -352,7 +355,13 @@ export default function AdminMasterCatalogPage() {
               <div><Label>SKU</Label><Input value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></div>
               <div><Label>Brand</Label><Input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} /></div>
               <div><Label>Category</Label><Input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} /></div>
-              <div><Label>Unit</Label><Input placeholder="pcs, kg, box..." value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} /></div>
+              <div>
+                <Label>Unit</Label>
+                <Input list="master-unit-options" placeholder="pcs, kg, box..." value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} />
+                <datalist id="master-unit-options">
+                  {STANDARD_UNITS.map((u) => <option key={u} value={u} />)}
+                </datalist>
+              </div>
               <div>
                 <Label>Type</Label>
                 <Select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
@@ -367,7 +376,13 @@ export default function AdminMasterCatalogPage() {
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
               <div><Label>Selling Price</Label><Input type="number" min={0} step="0.01" value={form.sellingPrice} onChange={(e) => setForm({ ...form, sellingPrice: e.target.value })} /></div>
               <div><Label>Cost Price</Label><Input type="number" min={0} step="0.01" value={form.costPrice} onChange={(e) => setForm({ ...form, costPrice: e.target.value })} /></div>
-              <div><Label>Tax Rate (%)</Label><Input type="number" min={0} step="0.01" placeholder="Store default" value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} /></div>
+              <div>
+                <Label>Tax Rate (%)</Label>
+                <Input list="master-tax-rate-options" type="number" min={0} step="0.01" placeholder="Store default" value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} />
+                <datalist id="master-tax-rate-options">
+                  {TAX_RATE_PRESETS.map((r) => <option key={r} value={r} />)}
+                </datalist>
+              </div>
               <div className="flex items-end gap-6 pb-2">
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isTaxable} onChange={(e) => setForm({ ...form, isTaxable: e.target.checked })} className="w-4 h-4 accent-sales" /> Taxable</label>
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.trackStock} onChange={(e) => setForm({ ...form, trackStock: e.target.checked })} className="w-4 h-4 accent-sales" /> Track Stock</label>
@@ -504,7 +519,13 @@ export default function AdminMasterCatalogPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div><Label>Brand</Label><Input value={bulkForm.brand} onChange={(e) => setBulkForm({ ...bulkForm, brand: e.target.value })} placeholder="Keep current" /></div>
           <div><Label>Category</Label><Input value={bulkForm.category} onChange={(e) => setBulkForm({ ...bulkForm, category: e.target.value })} placeholder="Keep current" /></div>
-          <div><Label>Unit</Label><Input value={bulkForm.unit} onChange={(e) => setBulkForm({ ...bulkForm, unit: e.target.value })} placeholder="Keep current" /></div>
+          <div>
+            <Label>Unit</Label>
+            <Input list="master-unit-options-bulk" value={bulkForm.unit} onChange={(e) => setBulkForm({ ...bulkForm, unit: e.target.value })} placeholder="Keep current" />
+            <datalist id="master-unit-options-bulk">
+              {STANDARD_UNITS.map((u) => <option key={u} value={u} />)}
+            </datalist>
+          </div>
           <div>
             <Label>Type</Label>
             <Select value={bulkForm.type} onChange={(e) => setBulkForm({ ...bulkForm, type: e.target.value })}>

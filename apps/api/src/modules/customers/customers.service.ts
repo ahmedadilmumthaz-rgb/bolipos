@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException, BadRequestException } from "@nestjs/common";
 import { PrismaService } from "../../common/prisma.service";
 import { AccountingService } from "../accounting/accounting.service";
 import { CreateCustomerDto } from "./dto/create-customer.dto";
@@ -56,15 +56,37 @@ export class CustomersService {
     return customer;
   }
 
+  /** Normalize optional fields and validate the customer group belongs to the tenant. */
+  private async normalizeCustomerData(tenantId: string, data: any) {
+    const out: any = { ...data };
+    for (const key of ["phone", "email", "address", "gstTin", "notes"]) {
+      if (out[key] === "") out[key] = null;
+    }
+    if ("groupId" in out) {
+      if (!out.groupId) {
+        out.groupId = null;
+      } else {
+        const group = await this.prisma.customerGroup.findFirst({
+          where: { id: out.groupId, tenantId },
+          select: { id: true },
+        });
+        if (!group) throw new BadRequestException("Customer group not found");
+      }
+    }
+    return out;
+  }
+
   async create(tenantId: string, data: CreateCustomerDto) {
+    const normalized = await this.normalizeCustomerData(tenantId, data);
     return this.prisma.customer.create({
-      data: { ...data, tenantId },
+      data: { ...normalized, tenantId },
     });
   }
 
   async update(id: string, tenantId: string, data: UpdateCustomerDto) {
     await this.findOne(id, tenantId);
-    return this.prisma.customer.update({ where: { id }, data });
+    const normalized = await this.normalizeCustomerData(tenantId, data);
+    return this.prisma.customer.update({ where: { id }, data: normalized });
   }
 
   async remove(id: string, tenantId: string) {

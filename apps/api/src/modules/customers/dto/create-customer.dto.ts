@@ -21,6 +21,10 @@ export class CreateCustomerDto {
   gstTin?: string;
 
   @IsOptional()
+  @IsString()
+  groupId?: string | null;
+
+  @IsOptional()
   @IsNumber()
   creditLimit?: number;
 

@@ -1,4 +1,6 @@
-"use client";
+﻿"use client";
+
+import FeatureGate from "@/components/FeatureGate";
 
 import { useMemo, useState } from "react";
 import { BarChart3, CalendarClock, ChefHat, PiggyBank, RefreshCw, ShoppingCart, Sparkles, Truck, Users, UtensilsCrossed } from "lucide-react";
@@ -44,7 +46,7 @@ function iso(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-export default function AnalyticsPage() {
+function AnalyticsPageInner() {
   const [tab, setTab] = useState<TabKey>("dashboard");
   const [rangeKey, setRangeKey] = useState("30d");
   const [startDate, setStartDate] = useState(() => {
@@ -122,4 +124,8 @@ export default function AnalyticsPage() {
       </div>
     </div>
   );
+}
+
+export default function AnalyticsPage() {
+  return <FeatureGate route="/analytics"><AnalyticsPageInner /></FeatureGate>;
 }

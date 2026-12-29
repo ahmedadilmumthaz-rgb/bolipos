@@ -2,13 +2,14 @@
 
 import {useState} from "react";
 import {useRouter} from "next/navigation";
-import { Briefcase, Coffee, ShoppingCart, Store, Truck, UtensilsCrossed, Wrench } from "lucide-react";
+import { Briefcase, Coffee, ShoppingCart, Sparkles, Store, Truck, UtensilsCrossed, Wrench } from "lucide-react";
 import {useAuth} from "@/store/auth";
 import { Button, Card, CardBody, Input, Label } from "@/components/ui";
 
 const BUSINESS_TYPES: { key: string; label: string; icon: React.ReactNode }[] = [
   { key: "restaurant", label: "Restaurant", icon: <UtensilsCrossed className="w-5 h-5" /> },
   { key: "cafe", label: "Café", icon: <Coffee className="w-5 h-5" /> },
+  { key: "spa", label: "Spa & Wellness", icon: <Sparkles className="w-5 h-5" /> },
   { key: "retail", label: "Retail Store", icon: <ShoppingCart className="w-5 h-5" /> },
   { key: "hardware", label: "Hardware Store", icon: <Wrench className="w-5 h-5" /> },
   { key: "wholesale", label: "Wholesale", icon: <Truck className="w-5 h-5" /> },

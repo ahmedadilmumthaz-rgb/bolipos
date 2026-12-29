@@ -1,4 +1,6 @@
-"use client";
+﻿"use client";
+
+import FeatureGate from "@/components/FeatureGate";
 
 import { useEffect, useState } from "react";
 import {Smartphone} from "lucide-react";
@@ -24,7 +26,7 @@ interface QROrder {
   createdAt: string;
 }
 
-export default function QROrdersPage() {
+function QROrdersPageInner() {
   const {toast} = useToast();
   const [orders, setOrders] = useState<QROrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -156,4 +158,8 @@ export default function QROrdersPage() {
       )}
     </div>
   );
+}
+
+export default function QROrdersPage() {
+  return <FeatureGate route="/qr-orders"><QROrdersPageInner /></FeatureGate>;
 }

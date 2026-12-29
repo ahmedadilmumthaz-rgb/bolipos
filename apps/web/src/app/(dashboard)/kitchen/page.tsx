@@ -1,4 +1,6 @@
-"use client";
+﻿"use client";
+
+import FeatureGate from "@/components/FeatureGate";
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { ChefHat, NotebookPen, Volume2, VolumeX } from "lucide-react";
@@ -61,9 +63,9 @@ const STATUS_COLUMNS: { key: OrderStatus; label: string; bg: string; border: str
 type PriorityBadgeVariant = "success" | "info" | "warning" | "danger";
 
 const PRIORITY_CONFIG: Record<string, { label: string; bg: string; text: string; icon: string; badge: PriorityBadgeVariant }> = {
-  low: { label: "Low", bg: "bg-green-100 dark:bg-green-950/50", text: "text-green-700 dark:text-green-400", icon: "↓", badge: "success" },
-  normal: { label: "Normal", bg: "bg-blue-100 dark:bg-blue-950/50", text: "text-blue-700 dark:text-blue-400", icon: "―", badge: "info" },
-  high: { label: "High", bg: "bg-orange-100 dark:bg-orange-950/50", text: "text-orange-700 dark:text-orange-400", icon: "↑", badge: "warning" },
+  low: { label: "Low", bg: "bg-green-100 dark:bg-green-950/50", text: "text-green-700 dark:text-green-400", icon: "â†“", badge: "success" },
+  normal: { label: "Normal", bg: "bg-blue-100 dark:bg-blue-950/50", text: "text-blue-700 dark:text-blue-400", icon: "â€•", badge: "info" },
+  high: { label: "High", bg: "bg-orange-100 dark:bg-orange-950/50", text: "text-orange-700 dark:text-orange-400", icon: "â†‘", badge: "warning" },
   urgent: { label: "Urgent", bg: "bg-red-100 dark:bg-red-950/50", text: "text-red-700 dark:text-red-400", icon: "!!", badge: "danger" },
 };
 
@@ -88,7 +90,7 @@ function timeAgo(dateStr: string) {
 }
 
 function prepTimer(startedAt: string | null | undefined, estimatedMin: number | undefined): { display: string; color: string; progress: number } {
-  if (!startedAt) return { display: "—", color: "text-slate-400 dark:text-slate-500", progress: 0 };
+  if (!startedAt) return { display: "â€”", color: "text-slate-400 dark:text-slate-500", progress: 0 };
   const elapsed = (Date.now() - new Date(startedAt).getTime()) / 60000;
   const max = estimatedMin || 15;
   const remaining = Math.max(0, max - elapsed);
@@ -113,7 +115,7 @@ function TimerBar({ startedAt, estimatedPrepMinutes }: { startedAt?: string | nu
   );
 }
 
-export default function KitchenPage() {
+function KitchenPageInner() {
   const {toast} = useToast();
   const [orders, setOrders] = useState<KitchenOrder[]>([]);
   const [stations, setStations] = useState<KitchenStation[]>([]);
@@ -269,7 +271,7 @@ export default function KitchenPage() {
         <h2 className="page-title">Kitchen Display</h2>
         <div className="flex items-center gap-2">
           <span className="text-sm text-slate-500 dark:text-slate-400">
-            {orders.filter((o) => o.status === "new").length} new · {orders.filter((o) => o.status === "preparing").length} prep
+            {orders.filter((o) => o.status === "new").length} new Â· {orders.filter((o) => o.status === "preparing").length} prep
           </span>
           <button onClick={() => setSoundEnabled(!soundEnabled)}
             className={`px-3 py-2 rounded-xl text-sm font-medium transition ${soundEnabled ? "bg-sales-light text-sales dark:bg-sales/25 dark:text-sales" : "bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500"}`}
@@ -500,4 +502,8 @@ export default function KitchenPage() {
       </Modal>
     </div>
   );
+}
+
+export default function KitchenPage() {
+  return <FeatureGate route="/kitchen"><KitchenPageInner /></FeatureGate>;
 }

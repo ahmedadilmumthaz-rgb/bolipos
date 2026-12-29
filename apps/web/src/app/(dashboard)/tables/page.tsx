@@ -1,4 +1,6 @@
-"use client";
+﻿"use client";
+
+import FeatureGate from "@/components/FeatureGate";
 
 import { useEffect, useState, useCallback } from "react";
 import { Timer, User, Users, Move, Clock } from "lucide-react";
@@ -87,7 +89,7 @@ function duration(occupiedAt: string | null | undefined): string {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
-export default function TablesPage() {
+function TablesPageInner() {
   const {toast} = useToast();
   const [tables, setTables] = useState<Table[]>([]);
   const [sections, setSections] = useState<TableSection[]>([]);
@@ -557,7 +559,7 @@ export default function TablesPage() {
         open={showQuickReserve}
         onClose={() => setShowQuickReserve(false)}
         title="Quick Reserve"
-        description={`${resDate} · confirmed reservation (walk-in allowed)`}
+        description={`${resDate} Â· confirmed reservation (walk-in allowed)`}
         size="sm"
         footer={
           <>
@@ -609,7 +611,7 @@ export default function TablesPage() {
           open
           onClose={() => setResModal(null)}
           title={resModal.customerName}
-          description={`${resDate} · ${resModal.time} · ${resModal.guestCount} guests${resModal.customerPhone ? ` · ${resModal.customerPhone}` : ""}`}
+          description={`${resDate} Â· ${resModal.time} Â· ${resModal.guestCount} guests${resModal.customerPhone ? ` Â· ${resModal.customerPhone}` : ""}`}
           size="sm"
         >
           <div className="space-y-4">
@@ -683,7 +685,7 @@ export default function TablesPage() {
           description={
             editMode
               ? undefined
-              : `${selected.seats} seats · ${STATUS_CONFIG[selected.status].label}${selected.status === "occupied" && selected.occupiedAt ? ` · elapsed ${duration(selected.occupiedAt)}` : ""}`
+              : `${selected.seats} seats Â· ${STATUS_CONFIG[selected.status].label}${selected.status === "occupied" && selected.occupiedAt ? ` Â· elapsed ${duration(selected.occupiedAt)}` : ""}`
           }
           size="sm"
         >
@@ -805,7 +807,7 @@ export default function TablesPage() {
                             <p className="text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">{r.customerName}</p>
                             <p className="text-xs text-slate-500 dark:text-slate-400">
                               <Clock className="w-3.5 h-3.5 inline-block mr-0.5 -mt-0.5" />
-                              {r.time} · {r.guestCount} guests{r.customerPhone ? ` · ${r.customerPhone}` : ""}
+                              {r.time} Â· {r.guestCount} guests{r.customerPhone ? ` Â· ${r.customerPhone}` : ""}
                             </p>
                             {r.note && <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">{r.note}</p>}
                           </div>
@@ -832,7 +834,7 @@ export default function TablesPage() {
                           <p className="text-sm font-semibold text-slate-700 dark:text-slate-200 truncate">{w.partyName}</p>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
                             <Users className="w-3.5 h-3.5 inline-block mr-0.5 -mt-0.5" />
-                            {w.partySize} guests{w.estimatedWaitMin != null ? ` · est. ${w.estimatedWaitMin} min` : ""}
+                            {w.partySize} guests{w.estimatedWaitMin != null ? ` Â· est. ${w.estimatedWaitMin} min` : ""}
                             {w.partySize > selected.seats && <span className="text-amber-500 font-medium ml-1">(needs {w.partySize - selected.seats} more seats)</span>}
                           </p>
                         </div>
@@ -936,4 +938,8 @@ export default function TablesPage() {
       )}
     </div>
   );
+}
+
+export default function TablesPage() {
+  return <FeatureGate route="/tables"><TablesPageInner /></FeatureGate>;
 }

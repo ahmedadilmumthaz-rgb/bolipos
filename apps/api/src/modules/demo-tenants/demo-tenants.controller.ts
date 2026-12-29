@@ -1,11 +1,11 @@
-import { Controller, Get, Post, Body, UseGuards, Req } from "@nestjs/common";
+﻿import { Controller, Get, Post, Body, UseGuards, Req } from "@nestjs/common";
 import { AuthGuard } from "@nestjs/passport";
-import { Permissions } from "../../common/roles.guard";
+import { Permissions, RolesGuard } from "../../common/roles.guard";
 import { PERMISSIONS } from "../../common/permissions";
 import { DemoTenantsService } from "./demo-tenants.service";
 
 @Controller("platform/demo-tenants")
-@UseGuards(AuthGuard("jwt"))
+@UseGuards(AuthGuard("jwt"), RolesGuard)
 export class DemoTenantsController {
   constructor(private demoTenantsService: DemoTenantsService) {}
 

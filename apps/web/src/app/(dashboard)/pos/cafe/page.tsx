@@ -1,4 +1,6 @@
-"use client";
+﻿"use client";
+
+import FeatureGate from "@/components/FeatureGate";
 
 import { useState, useCallback, useMemo } from "react";
 import Link from "next/link";
@@ -21,7 +23,7 @@ import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import {useToast} from "@/components/Toast";
 import { Button, Modal, LoadingText } from "@/components/ui";
 
-export default function CafePOSPage() {
+function CafePOSPageInner() {
   const pos = usePOS();
   const {toast} = useToast();
   const [activeCategory, setActiveCategory] = useState("All");
@@ -233,7 +235,7 @@ export default function CafePOSPage() {
         <Modal
           open
           onClose={() => pos.setVariantModal(null)}
-          title={`Select Variant — ${vm.product.name}`}
+          title={`Select Variant â€” ${vm.product.name}`}
           size="sm"
           footer={
             <Button variant="secondary" onClick={() => pos.setVariantModal(null)}>Cancel</Button>
@@ -269,4 +271,8 @@ export default function CafePOSPage() {
       />
     </div>
   );
+}
+
+export default function CafePOSPage() {
+  return <FeatureGate route="/pos/cafe"><CafePOSPageInner /></FeatureGate>;
 }

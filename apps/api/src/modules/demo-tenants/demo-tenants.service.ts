@@ -61,7 +61,7 @@ export class DemoTenantsService {
 
       // Outlet
       const outlet = await tx.outlet.create({
-        data: { tenantId: t.id, name: `${preset.label} Main`, type: "retail", code: `DM-${suffix.toUpperCase()}` },
+        data: { tenantId: t.id, name: `${preset.label} Main`, type: preset.businessMode, code: `DM-${suffix.toUpperCase()}` },
       });
       await tx.outletSettings.create({ data: { tenantId: t.id, outletId: outlet.id, businessMode: preset.businessMode } });
 

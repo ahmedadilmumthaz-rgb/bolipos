@@ -1,4 +1,6 @@
-"use client";
+﻿"use client";
+
+import FeatureGate from "@/components/FeatureGate";
 
 import { useEffect, useState } from "react";
 import {Shirt} from "lucide-react";
@@ -16,7 +18,7 @@ interface Waiter {
   assignedTables: number;
 }
 
-export default function WaitersPage() {
+function WaitersPageInner() {
   const {toast} = useToast();
   const [waiters, setWaiters] = useState<Waiter[]>([]);
   const [loading, setLoading] = useState(true);
@@ -133,4 +135,8 @@ export default function WaitersPage() {
       </Modal>
     </div>
   );
+}
+
+export default function WaitersPage() {
+  return <FeatureGate route="/waiters"><WaitersPageInner /></FeatureGate>;
 }

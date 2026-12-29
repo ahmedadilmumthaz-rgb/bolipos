@@ -28,25 +28,43 @@ export class SettingsService {
   constructor(private prisma: PrismaService) {}
 
   async findOne(tenantId: string, outletId?: string | null) {
+    let tenantSettings = await this.prisma.tenantSettings.findUnique({ where: { tenantId } });
+    if (!tenantSettings) {
+      tenantSettings = await this.prisma.tenantSettings.create({ data: { tenantId } });
+    }
     if (outletId) {
-      let settings = await this.prisma.outletSettings.findUnique({
-        where: { outletId },
-      });
-      if (!settings) {
+      let outletSettings = await this.prisma.outletSettings.findUnique({ where: { outletId } });
+      if (!outletSettings) {
         await seedOutletSettings(this.prisma, outletId, tenantId);
-        settings = await this.prisma.outletSettings.findUnique({ where: { outletId } });
+        outletSettings = await this.prisma.outletSettings.findUnique({ where: { outletId } });
       }
-      return this.sanitizeMailSettings(this.normalizeTaxRate(settings));
+      // Merge so tenant-level fields (enabledModules, rolePermissions, SMTP,
+      // display token…) are visible in an outlet context too.
+      return this.sanitizeMailSettings(this.normalizeTaxRate({ ...tenantSettings, ...(outletSettings || {}) }));
     }
-    let settings = await this.prisma.tenantSettings.findUnique({
-      where: { tenantId },
-    });
-    if (!settings) {
-      settings = await this.prisma.tenantSettings.create({
-        data: { tenantId },
-      });
+    return this.sanitizeMailSettings(this.normalizeTaxRate(tenantSettings));
+  }
+
+  /** Build a tenantSettings update payload (encrypts secrets, ignores flags). */
+  private buildTenantUpdate(data: any) {
+    const SECRET_FIELDS = new Set(["smtpPass", "mailgunApiKey"]);
+    const SKIP_FIELDS = new Set(["clearSmtpCredentials", "clearMailgunCredentials"]);
+    const updateData: any = {};
+    for (const key of Object.keys(data)) {
+      if (data[key] === undefined || SECRET_FIELDS.has(key) || SKIP_FIELDS.has(key)) continue;
+      updateData[key] = data[key];
     }
-    return this.sanitizeMailSettings(this.normalizeTaxRate(settings));
+    if (data.clearSmtpCredentials === true) {
+      updateData.smtpPass = null;
+    } else if (typeof data.smtpPass === "string" && data.smtpPass.trim() !== "") {
+      updateData.smtpPass = encryptSecret(data.smtpPass);
+    }
+    if (data.clearMailgunCredentials === true) {
+      updateData.mailgunApiKey = null;
+    } else if (typeof data.mailgunApiKey === "string" && data.mailgunApiKey.trim() !== "") {
+      updateData.mailgunApiKey = encryptSecret(data.mailgunApiKey);
+    }
+    return updateData;
   }
 
   /**
@@ -84,44 +102,33 @@ export class SettingsService {
   }
 
   async update(tenantId: string, outletId: string | null | undefined, data: UpdateSettingsDto) {
-    if (outletId) {
-      await this.findOne(tenantId, outletId);
-      const updateData: any = {};
-      for (const key of Object.keys(data) as (keyof UpdateSettingsDto)[]) {
-        if (data[key] !== undefined && OUTLET_SETTINGS_FIELDS.includes(key as string)) {
-          updateData[key] = data[key];
-        }
-      }
-      this.syncTaxRate(updateData);
-      return this.prisma.outletSettings.update({
-        where: { outletId },
-        data: updateData,
-      });
-    }
-    await this.findOne(tenantId);
-
-    // Secret fields handled explicitly (encrypt on write, blank preserves).
-    const SECRET_FIELDS = new Set(["smtpPass", "mailgunApiKey"]);
-
-    const updateData: any = {};
-    for (const key of Object.keys(data) as (keyof UpdateSettingsDto)[]) {
-      if (data[key] === undefined || SECRET_FIELDS.has(key)) continue;
-      updateData[key] = data[key];
-    }
-
+    await this.findOne(tenantId, outletId);
     const dto = data as any;
-    if (dto.clearSmtpCredentials === true) {
-      updateData.smtpPass = null;
-    } else if (typeof dto.smtpPass === "string" && dto.smtpPass.trim() !== "") {
-      updateData.smtpPass = encryptSecret(dto.smtpPass);
+
+    if (outletId) {
+      const outletData: any = {};
+      const tenantOnly: any = {};
+      for (const key of Object.keys(data) as (keyof UpdateSettingsDto)[]) {
+        if (data[key] === undefined) continue;
+        if (OUTLET_SETTINGS_FIELDS.includes(key as string)) outletData[key] = data[key];
+        else tenantOnly[key] = data[key];
+      }
+      const tenantUpdate = this.buildTenantUpdate(tenantOnly);
+      if (Object.keys(tenantUpdate).length > 0) {
+        await this.prisma.tenantSettings.update({ where: { tenantId }, data: tenantUpdate });
+      }
+      this.syncTaxRate(outletData);
+      if (Object.keys(outletData).length > 0) {
+        await this.prisma.outletSettings.update({ where: { outletId }, data: outletData });
+      }
+      // Keep the outlet record's type aligned with its business mode.
+      if (dto.businessMode !== undefined) {
+        await this.prisma.outlet.updateMany({ where: { id: outletId, tenantId }, data: { type: dto.businessMode } });
+      }
+      return this.findOne(tenantId, outletId);
     }
 
-    if (dto.clearMailgunCredentials === true) {
-      updateData.mailgunApiKey = null;
-    } else if (typeof dto.mailgunApiKey === "string" && dto.mailgunApiKey.trim() !== "") {
-      updateData.mailgunApiKey = encryptSecret(dto.mailgunApiKey);
-    }
-
+    const updateData = this.buildTenantUpdate(dto);
     this.syncTaxRate(updateData);
     const updated = await this.prisma.tenantSettings.update({
       where: { tenantId },

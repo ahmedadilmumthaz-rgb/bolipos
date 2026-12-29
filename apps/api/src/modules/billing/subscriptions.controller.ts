@@ -1,11 +1,11 @@
-import { Controller, Get, Post, Param, Body, Query, UseGuards, Req } from "@nestjs/common";
+﻿import { Controller, Get, Post, Param, Body, Query, UseGuards, Req } from "@nestjs/common";
 import { AuthGuard } from "@nestjs/passport";
-import { Permissions } from "../../common/roles.guard";
+import { Permissions, RolesGuard } from "../../common/roles.guard";
 import { PERMISSIONS } from "../../common/permissions";
 import { BillingService } from "./billing.service";
 
 @Controller("platform/subscriptions")
-@UseGuards(AuthGuard("jwt"))
+@UseGuards(AuthGuard("jwt"), RolesGuard)
 export class SubscriptionsController {
   constructor(private billingService: BillingService) {}
 

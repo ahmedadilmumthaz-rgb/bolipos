@@ -1,8 +1,8 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards, NotFoundException, BadRequestException, ConflictException, Req } from "@nestjs/common";
+﻿import { Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards, NotFoundException, BadRequestException, ConflictException, Req } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import { AuthGuard } from "@nestjs/passport";
 import * as bcrypt from "bcrypt";
-import { Permissions } from "../../common/roles.guard";
+import { Permissions, RolesGuard } from "../../common/roles.guard";
 import { PERMISSIONS, isTenantRole } from "../../common/permissions";
 import { PrismaService } from "../../common/prisma.service";
 import { MailService } from "../../common/mail.service";
@@ -13,7 +13,7 @@ import { generateUniqueOutletCode, seedOutletSettings, isSwitchableRole } from "
 import { sendUserInviteEmail } from "../../common/user-invite";
 
 @Controller("platform/tenants")
-@UseGuards(AuthGuard("jwt"))
+@UseGuards(AuthGuard("jwt"), RolesGuard)
 export class TenantsController {
   constructor(
     private prisma: PrismaService,
@@ -23,7 +23,7 @@ export class TenantsController {
   ) {}
 
   private async log(action: string, targetId: string, targetName: string, metadata: any, req: any) {
-    // The JWT payload carries no name — resolve it for readable audit logs.
+    // The JWT payload carries no name â€” resolve it for readable audit logs.
     const admin = req.user?.id
       ? await this.prisma.user.findUnique({ where: { id: req.user.id }, select: { name: true } }).catch(() => null)
       : null;
@@ -100,7 +100,7 @@ export class TenantsController {
     if (!body.name?.trim()) throw new BadRequestException("Tenant name is required");
     const baseSlug = body.name.toLowerCase().trim().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
     let slug = baseSlug || `store-${Date.now()}`;
-    // Slug must be unique — append a suffix on collision.
+    // Slug must be unique â€” append a suffix on collision.
     for (let i = 2; await this.prisma.tenant.findUnique({ where: { slug } }); i++) {
       slug = `${baseSlug}-${i}`;
     }
@@ -179,7 +179,7 @@ export class TenantsController {
     return { ...tenant, settings, counts: tenant._count };
   }
 
-  // ─── Tenant user management ────────────────────────────────
+  // â”€â”€â”€ Tenant user management â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
   @Post(":id/users")
   @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
@@ -201,7 +201,7 @@ export class TenantsController {
       const outlet = await this.prisma.outlet.findFirst({ where: { id: body.outletId, tenantId: id } });
       if (!outlet) throw new BadRequestException("Outlet does not belong to this tenant");
     }
-    // Non-switchable roles are scoped to a single outlet — without one they can't sign in.
+    // Non-switchable roles are scoped to a single outlet â€” without one they can't sign in.
     if (!isSwitchableRole(role) && !body.outletId) {
       throw new BadRequestException("An outlet is required for this role");
     }
@@ -263,7 +263,7 @@ export class TenantsController {
       }
       data.outletId = body.outletId || null;
     }
-    // Non-switchable roles are scoped to a single outlet — without one they can't sign in.
+    // Non-switchable roles are scoped to a single outlet â€” without one they can't sign in.
     const finalRole = body.role ?? user.role;
     const finalOutletId = body.outletId !== undefined ? body.outletId || null : user.outletId;
     if (!isSwitchableRole(finalRole) && !finalOutletId) {
@@ -295,7 +295,7 @@ export class TenantsController {
     if (!tenant) throw new NotFoundException("Tenant not found");
     const user = await this.prisma.user.findFirst({ where: { id: userId, tenantId: id } });
     if (!user) throw new NotFoundException("User not found in this tenant");
-    // Never delete the last administrator of a tenant — lock them out otherwise.
+    // Never delete the last administrator of a tenant â€” lock them out otherwise.
     if (["administrator", "owner"].includes(user.role)) {
       const otherAdmins = await this.prisma.user.count({ where: { tenantId: id, role: { in: ["administrator", "owner"] }, id: { not: userId } } });
       if (otherAdmins === 0) throw new BadRequestException("Cannot delete the last administrator of this tenant");

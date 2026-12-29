@@ -1,4 +1,6 @@
-"use client";
+﻿"use client";
+
+import FeatureGate from "@/components/FeatureGate";
 
 import { useEffect, useState } from "react";
 import {UtensilsCrossed} from "lucide-react";
@@ -36,7 +38,7 @@ interface Ingredient {
 
 const units = ["pcs", "g", "kg", "ml", "l", "oz", "lb", "cup", "tbsp", "tsp"];
 
-export default function IngredientsPage() {
+function IngredientsPageInner() {
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
@@ -260,4 +262,8 @@ export default function IngredientsPage() {
       </TableContainer>
     </div>
   );
+}
+
+export default function IngredientsPage() {
+  return <FeatureGate route="/ingredients"><IngredientsPageInner /></FeatureGate>;
 }

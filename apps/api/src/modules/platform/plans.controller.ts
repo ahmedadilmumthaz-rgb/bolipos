@@ -1,12 +1,12 @@
-import { Controller, Get, Post, Put, Delete, Param, Body, UseGuards, NotFoundException } from "@nestjs/common";
+﻿import { Controller, Get, Post, Put, Delete, Param, Body, UseGuards, NotFoundException } from "@nestjs/common";
 import { AuthGuard } from "@nestjs/passport";
-import { Permissions } from "../../common/roles.guard";
+import { Permissions, RolesGuard } from "../../common/roles.guard";
 import { PERMISSIONS } from "../../common/permissions";
 import { PrismaService } from "../../common/prisma.service";
 import { CreatePlanDto } from "./dto/update-tenant.dto";
 
 @Controller("platform/plans")
-@UseGuards(AuthGuard("jwt"))
+@UseGuards(AuthGuard("jwt"), RolesGuard)
 export class PlansController {
   constructor(private prisma: PrismaService) {}
 

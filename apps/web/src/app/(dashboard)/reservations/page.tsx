@@ -1,4 +1,6 @@
-"use client";
+﻿"use client";
+
+import FeatureGate from "@/components/FeatureGate";
 
 import { useEffect, useState } from "react";
 import { Calendar, Clock, NotebookPen, Users, ChevronLeft, ChevronRight, Link2, LayoutGrid, Info, AlertTriangle, CheckCircle2 } from "lucide-react";
@@ -75,7 +77,7 @@ function toMin(time: string): number {
   return (h || 0) * 60 + (m || 0);
 }
 
-export default function ReservationsPage() {
+function ReservationsPageInner() {
   const {toast} = useToast();
   const tenantSlug = useAuth((s) => s.tenant?.slug);
   const [reservations, setReservations] = useState<Reservation[]>([]);
@@ -321,7 +323,7 @@ export default function ReservationsPage() {
               </span>
               <span className="text-xs text-slate-400 dark:text-slate-500">automation alerts</span>
               <button onClick={() => runReconcile()} disabled={checkingConflicts} className="ml-auto text-xs font-medium text-sales hover:underline disabled:opacity-50">
-                {checkingConflicts ? "Checking…" : "Check now"}
+                {checkingConflicts ? "Checkingâ€¦" : "Check now"}
               </button>
             </div>
             <div className="space-y-2">
@@ -337,7 +339,7 @@ export default function ReservationsPage() {
                 <div key={`c-${i}`} className="flex items-center gap-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40 px-3 py-2">
                   <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
                   <p className="text-xs text-amber-700 dark:text-amber-300">
-                    {c.reservation.customerName} at {c.reservation.time} — table {c.table?.name} is {c.table?.status} with {Math.max(0, c.minutesUntil)} min until arrival.
+                    {c.reservation.customerName} at {c.reservation.time} â€” table {c.table?.name} is {c.table?.status} with {Math.max(0, c.minutesUntil)} min until arrival.
                   </p>
                 </div>
               ))}
@@ -402,7 +404,7 @@ export default function ReservationsPage() {
               className={`flex-1 rounded-2xl px-2 py-3 text-center transition ${dayFilter ? "bg-sales text-white" : isToday ? "bg-sales-light text-sales dark:bg-sales/25 dark:text-sales" : "bg-white border border-slate-200 hover:bg-slate-50 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-700"}`}>
               <p className="text-xs opacity-70">{dayName}</p>
               <p className="text-lg font-bold">{dayNum}</p>
-              <p className={`text-xs mt-0.5 ${dayFilter ? "opacity-90" : count > 0 ? "text-sales font-semibold" : "opacity-0"}`}>{count > 0 ? `${count}` : "·"}</p>
+              <p className={`text-xs mt-0.5 ${dayFilter ? "opacity-90" : count > 0 ? "text-sales font-semibold" : "opacity-0"}`}>{count > 0 ? `${count}` : "Â·"}</p>
             </button>
           );
         })}
@@ -462,8 +464,8 @@ export default function ReservationsPage() {
                         <button key={r.id} onClick={() => openEdit(r)}
                           className={`absolute ${BLOCK_COLOR[r.status] || "bg-sky-500"} text-white text-[10px] rounded-md px-1.5 py-0.5 text-left shadow cursor-pointer hover:brightness-110 overflow-hidden ${overlapIds.has(r.id) ? "ring-2 ring-red-500 ring-offset-1 dark:ring-offset-slate-800" : ""}`}
                           style={{ left: timeColW + idx * colW + 2, top, width: colW - 4, height: 4 * DAY_ROW_H - 3 }}
-                          title={`${r.time} ${r.customerName} · ${r.guestCount} guests`}>
-                          <span className="font-semibold">{r.time}</span> {r.customerName} · {r.guestCount}
+                          title={`${r.time} ${r.customerName} Â· ${r.guestCount} guests`}>
+                          <span className="font-semibold">{r.time}</span> {r.customerName} Â· {r.guestCount}
                         </button>
                       );
                     })
@@ -474,8 +476,8 @@ export default function ReservationsPage() {
                       <button key={r.id} onClick={() => openEdit(r)}
                         className={`absolute ${BLOCK_COLOR[r.status] || "bg-sky-500"} text-white text-[10px] rounded-md px-1.5 py-0.5 text-left shadow cursor-pointer hover:brightness-110 overflow-hidden ${overlapIds.has(r.id) ? "ring-2 ring-red-500 ring-offset-1 dark:ring-offset-slate-800" : ""}`}
                         style={{ left: timeColW + tables.length * colW + 2, top, width: colW - 4, height: 4 * DAY_ROW_H - 3 }}
-                        title={`${r.time} ${r.customerName} · ${r.guestCount} guests · unassigned`}>
-                        <span className="font-semibold">{r.time}</span> {r.customerName} · {r.guestCount}
+                        title={`${r.time} ${r.customerName} Â· ${r.guestCount} guests Â· unassigned`}>
+                        <span className="font-semibold">{r.time}</span> {r.customerName} Â· {r.guestCount}
                       </button>
                     );
                   })}
@@ -711,4 +713,8 @@ export default function ReservationsPage() {
       </div>
     </div>
   );
+}
+
+export default function ReservationsPage() {
+  return <FeatureGate route="/reservations"><ReservationsPageInner /></FeatureGate>;
 }
