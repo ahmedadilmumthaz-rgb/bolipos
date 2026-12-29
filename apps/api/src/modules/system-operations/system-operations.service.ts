@@ -13,15 +13,38 @@ export class SystemOperationsService implements OnModuleInit {
 
   async health() {
     let db = "connected";
+    let missingColumns: string[] = [];
     try {
       await this.prisma.$queryRaw`SELECT 1`;
+      const requiredColumns: [string, string][] = [
+        ["MasterProduct", "sku"], ["MasterProduct", "type"], ["MasterProduct", "unit"],
+        ["MasterProduct", "taxRate"], ["MasterProduct", "sellingPrice"], ["MasterProduct", "costPrice"],
+        ["MasterProduct", "trackStock"], ["MasterProduct", "isTaxable"],
+        ["ProductUnit", "price"],
+        ["SaleItem", "unitName"], ["SaleItem", "unitScale"],
+      ];
+      const rows = await this.prisma.$queryRaw<{ table_name: string; column_name: string }[]>`
+        SELECT table_name, column_name
+        FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND (
+            (table_name = 'MasterProduct' AND column_name IN ('sku','type','unit','taxRate','sellingPrice','costPrice','trackStock','isTaxable'))
+            OR (table_name = 'ProductUnit' AND column_name = 'price')
+            OR (table_name = 'SaleItem' AND column_name IN ('unitName','unitScale'))
+          )`;
+      const present = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));
+      missingColumns = requiredColumns.filter(([t, c]) => !present.has(`${t}.${c}`)).map(([t, c]) => `${t}.${c}`);
     } catch {
       db = "error";
     }
+    const schemaOk = db === "connected" && missingColumns.length === 0;
     const mem = process.memoryUsage();
     return {
-      status: db === "connected" ? "ok" : "degraded",
+      status: db === "connected" && schemaOk ? "ok" : "degraded",
       db,
+      schema: db === "connected"
+        ? { status: schemaOk ? "ok" : "out_of_date", missingColumns }
+        : { status: "unknown" },
       uptime: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
       memory: { rssMB: Math.round(mem.rss / 1048576), heapUsedMB: Math.round(mem.heapUsed / 1048576) },

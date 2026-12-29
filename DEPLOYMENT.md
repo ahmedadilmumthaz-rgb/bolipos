@@ -118,8 +118,15 @@ npm install
 # API: generate client + apply schema (fresh DB → migration baseline applies cleanly)
 cd apps/api
 npx prisma generate
-npx prisma migrate deploy        # applies migrations/0001_baseline
-# (if the DB already has tables, instead run: npx prisma migrate resolve --applied 0001_baseline)
+npx prisma migrate deploy        # applies migrations/* (0001_baseline, 0002…, 0003…)
+# (if the DB already has tables, instead run: npx prisma migrate resolve --applied 0001_baseline
+#  and then npx prisma migrate deploy — or simply run npx prisma db push for additive updates)
+
+# After every code update: apply new schema changes and regenerate the client
+npx prisma db push               # or: npx prisma migrate deploy
+npx prisma generate
+# Verify: curl -s https://pos.boliflow.com/api/health | grep schema
+# It must return "schema":{"status":"ok","missingColumns":[]}
 
 # Seed: platform admin + demo tenant. For a clean production start you can skip
 # the demo tenant by seeding, then deleting "Demo Cafe" from the dashboard.

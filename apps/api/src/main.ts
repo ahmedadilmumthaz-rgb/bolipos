@@ -4,6 +4,7 @@ import { ValidationPipe } from "@nestjs/common";
 import { NestExpressApplication } from "@nestjs/platform-express";
 import { join } from "path";
 import helmet from "helmet";
+import { PrismaExceptionFilter } from "./common/prisma-exception.filter";
 
 /**
  * Fixed-window per-IP rate limiter (Express level, before all routes).
@@ -108,6 +109,7 @@ async function bootstrap() {
       transform: true,
     })
   );
+  app.useGlobalFilters(new PrismaExceptionFilter());
 
   const port = process.env.PORT || 4000;
   await app.listen(port);
