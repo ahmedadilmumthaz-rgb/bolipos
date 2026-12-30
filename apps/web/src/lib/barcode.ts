@@ -50,3 +50,27 @@ export function findProductByCode<T extends { barcode?: string | null; sku?: str
     (p.variants || []).some((v) => barcodesMatch(v.barcode, code) || (v.sku && v.sku.trim().toLowerCase() === q))
   );
 }
+
+/**
+ * Resolve a scanned code to a product and, when the code belongs to a selling
+ * unit (e.g. a case/box/dozen barcode), that specific unit. Product and
+ * variant barcodes take precedence and return the product without a unit.
+ */
+export function findProductAndUnitByCode<
+  T extends {
+    barcode?: string | null;
+    sku?: string | null;
+    variants?: { barcode?: string | null; sku?: string | null }[];
+    units?: { barcode?: string | null }[];
+  },
+>(products: T[], code: string): { product: T; unit?: NonNullable<T["units"]>[number] } | undefined {
+  const parent = findProductByCode(products, code);
+  if (parent) return { product: parent };
+  const q = trimBarcode(code).toLowerCase();
+  if (!q) return undefined;
+  for (const product of products) {
+    const unit = (product.units || []).find((u) => barcodesMatch(u.barcode, code));
+    if (unit) return { product, unit };
+  }
+  return undefined;
+}

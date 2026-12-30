@@ -24,22 +24,33 @@ export class VariantsController {
       select: { name: true },
     });
     if (variant) throw new ConflictException(`Barcode "${code}" is already used by variant "${variant.name}"`);
+    const unit = await this.prisma.productUnit.findFirst({
+      where: { tenantId, barcode: code },
+      select: { name: true, product: { select: { name: true } } },
+    });
+    if (unit) throw new ConflictException(`Barcode "${code}" is already used by selling unit "${unit.name}" (${unit.product?.name || "product"})`);
 
     // Loose match ignoring leading zeros.
     const canonical = canonicalBarcode(code);
     const suffix = canonical === "0" ? "" : canonical;
     const barcodeFilter = suffix ? { not: null, endsWith: suffix, mode: "insensitive" as const } : { not: null };
-    const [products, variants] = await Promise.all([
+    const [products, variants, units] = await Promise.all([
       this.prisma.product.findMany({ where: { tenantId, barcode: barcodeFilter }, select: { name: true, barcode: true } }),
       this.prisma.productVariant.findMany({
         where: { tenantId, barcode: barcodeFilter, ...(excludeVariantId ? { id: { not: excludeVariantId } } : {}) },
         select: { name: true, barcode: true },
+      }),
+      this.prisma.productUnit.findMany({
+        where: { tenantId, barcode: barcodeFilter },
+        select: { name: true, barcode: true, product: { select: { name: true } } },
       }),
     ]);
     const p = products.find((x) => barcodesEquivalent(x.barcode, code));
     if (p) throw new ConflictException(`Barcode "${code}" is already used by product "${p.name}"`);
     const v = variants.find((x) => barcodesEquivalent(x.barcode, code));
     if (v) throw new ConflictException(`Barcode "${code}" is already used by variant "${v.name}"`);
+    const u = units.find((x) => barcodesEquivalent(x.barcode, code));
+    if (u) throw new ConflictException(`Barcode "${code}" is already used by selling unit "${u.name}" (${u.product?.name || "product"})`);
     return code;
   }
 

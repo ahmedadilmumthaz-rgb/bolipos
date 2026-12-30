@@ -26,4 +26,11 @@ export class NotificationsService {
       data: { isRead: true },
     });
   }
+
+  async markAllRead(tenantId: string) {
+    return this.prisma.notification.updateMany({
+      where: { tenantId, isRead: false },
+      data: { isRead: true },
+    });
+  }
 }

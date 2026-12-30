@@ -22,6 +22,7 @@ function hasValidToken(): boolean {
 export class SyncEngine {
   private running = false;
   private intervalId: ReturnType<typeof setInterval> | null = null;
+  private lastCatalogSync = 0;
 
   start() {
     if (this.running) return;
@@ -74,8 +75,14 @@ export class SyncEngine {
   }
 
   private async pullLatestData() {
+    // Keep pending-sale sync frequent, but refresh the full offline catalog
+    // less often so thousands of products don't re-download and re-write
+    // IndexedDB every 30 seconds while the POS is in use.
+    const now = Date.now();
+    if (now - this.lastCatalogSync < 2 * 60 * 1000) return;
+
     const [products, categories, modifierGroups, customers, settings] = await Promise.all([
-      api.get<any[]>("/products").catch(() => [] as any[]),
+      api.get<any[]>("/products/pos").catch(() => [] as any[]),
       api.get<any[]>("/categories").catch(() => [] as any[]),
       api.get<any[]>("/modifiers/groups").catch(() => [] as any[]),
       api.get<any[]>("/customers").catch(() => [] as any[]),
@@ -107,6 +114,7 @@ export class SyncEngine {
     if (settings) {
       await localDB.cacheSettings(settings);
     }
+    this.lastCatalogSync = Date.now();
   }
 }
 

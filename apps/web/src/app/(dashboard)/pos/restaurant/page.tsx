@@ -5,7 +5,7 @@ import FeatureGate from "@/components/FeatureGate";
 import { useEffect, useState, useMemo } from "react";
 import {api} from "@/lib/api";
 import {usePOS} from "@/lib/pos/usePOS";
-import {findProductByCode} from "@/lib/barcode";
+import {findProductAndUnitByCode} from "@/lib/barcode";
 import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import {useToast} from "@/components/Toast";
 import Link from "next/link";
@@ -56,7 +56,10 @@ function RestaurantPOSPageInner() {
       .finally(() => setTablesLoading(false));
   }, []);
 
-  const activeProducts = pos.products.filter((p) => p.isActive !== false);
+  const activeProducts = useMemo(
+    () => pos.products.filter((p) => p.isActive !== false),
+    [pos.products]
+  );
   const categories = useMemo(
     () => ["All", ...new Set(activeProducts.map((p) => p.category?.name).filter(Boolean))] as string[],
     [activeProducts]
@@ -148,6 +151,7 @@ function RestaurantPOSPageInner() {
     subtotal: pos.subtotal,
     grandTotal: pos.grandTotal,
     updateQty: pos.updateQty,
+    setQty: pos.setQty,
     setItemNote: pos.setItemNote,
     setItemCourse: pos.setItemCourse,
     setItemSeat: pos.setItemSeat,
@@ -160,6 +164,7 @@ function RestaurantPOSPageInner() {
     onShowSplit: () => pos.setShowSplit(true),
     onShowCheckout: () => pos.setShowCheckout(true),
     onQuickAddProduct: pos.quickAdd,
+    products: pos.products,
     mode: "restaurant",
   };
 
@@ -200,6 +205,7 @@ function RestaurantPOSPageInner() {
               <PosSearchBar
                 products={pos.products}
                 onAdd={pos.quickAdd}
+                onAddUnit={pos.addToCartWithUnit}
                 mode="restaurant"
                 placeholder="Search products by name, barcode or SKU..."
                 scannerActive={showScanner}
@@ -343,8 +349,9 @@ function RestaurantPOSPageInner() {
         onClose={() => setShowScanner(false)}
         onDetected={(code) => {
           setShowScanner(false);
-          const product = findProductByCode(pos.products, code);
-          if (product) pos.quickAdd(product);
+          const match = findProductAndUnitByCode(pos.products, code);
+          if (match?.unit) pos.addToCartWithUnit(match.product, match.unit);
+          else if (match) pos.quickAdd(match.product);
           else toast(`No product found for barcode "${code}"`, "error");
         }}
       />

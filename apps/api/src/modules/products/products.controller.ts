@@ -36,6 +36,11 @@ export class ProductsController {
     return this.productsService.findAll(req.tenantId, req.outletId);
   }
 
+  @Get("pos")
+  findPosCatalog(@Req() req: AuthenticatedRequest) {
+    return this.productsService.findPosCatalog(req.tenantId, req.outletId);
+  }
+
   @Get("paginated")
   findAllPaginated(
     @Req() req: AuthenticatedRequest,

@@ -1,12 +1,12 @@
-import { IsOptional, IsString, IsArray, ValidateNested, IsInt, Min } from "class-validator";
+import { IsOptional, IsString, IsArray, ValidateNested, IsNumber, Min } from "class-validator";
 import { Type } from "class-transformer";
 
 class RefundItemDto {
   @IsString()
   saleItemId!: string;
 
-  @IsInt()
-  @Min(1)
+  @IsNumber()
+  @Min(0.001)
   quantity!: number;
 }
 

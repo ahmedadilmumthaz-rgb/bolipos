@@ -79,10 +79,13 @@ export class SalesService {
     return Array.from({ length: 8 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
   }
 
-  /** Convert sold quantity (e.g. 1 case) to base stock units (e.g. 24 pcs). */
+  /**
+   * Convert sold quantity (e.g. 1 case, or 0.25 kg) to base stock units.
+   * Keeps up to 3 decimal places so weighted products deduct fractional stock.
+   */
   private stockQty(quantity: number, unitScale?: number | null): number {
     const scale = unitScale && unitScale > 0 ? unitScale : 1;
-    return Math.max(1, Math.round(quantity * scale));
+    return Math.round(quantity * scale * 1000) / 1000;
   }
 
   async create(tenantId: string, userId: string, data: CreateSaleDto, requestOutletId?: string | null) {
@@ -699,7 +702,7 @@ export class SalesService {
     const allRefunded = sale.items.every((item) => {
       const ri = itemsToRefund.find((r: any) => r.id === item.id);
       const refundedQty = ri ? (ri as any).refundQty : 0;
-      return item.quantity - item.refundedQuantity - refundedQty === 0;
+      return item.quantity - item.refundedQuantity - refundedQty <= 0.0001;
     });
     const newStatus = allRefunded ? "refunded" : "partially_refunded";
 

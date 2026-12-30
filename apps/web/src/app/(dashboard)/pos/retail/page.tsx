@@ -16,7 +16,7 @@ import ProductGrid from "@/components/pos/ProductGrid";
 import HeldSalesPanel from "@/components/pos/HeldSalesPanel";
 import type {CartPanelProps} from "@/components/pos/CartPanel";
 import {api} from "@/lib/api";
-import {findProductByCode} from "@/lib/barcode";
+import {findProductAndUnitByCode} from "@/lib/barcode";
 import { Button, Input, Modal, LoadingText } from "@/components/ui";
 
 export default function RetailPOSPage() {
@@ -39,8 +39,9 @@ export default function RetailPOSPage() {
       (decodedText: string) => {
         scanner.stop().catch(() => {});
         setShowScanner(false);
-        const product = findProductByCode(pos.products, decodedText);
-        if (product) { pos.quickAdd(product); }
+        const match = findProductAndUnitByCode(pos.products, decodedText);
+        if (match?.unit) { pos.addToCartWithUnit(match.product, match.unit); }
+        else if (match) { pos.quickAdd(match.product); }
         else { setQuickCreate({ barcode: decodedText.trim() }); setQcForm({ name: "", sellingPrice: 0 }); }
       },
       () => {}
@@ -52,7 +53,10 @@ export default function RetailPOSPage() {
     setShowScanner(false);
   }, []);
 
-  const activeOnly = pos.products.filter((p) => p.isActive !== false);
+  const activeOnly = useMemo(
+    () => pos.products.filter((p) => p.isActive !== false),
+    [pos.products]
+  );
   const filtered = useMemo(
     () => activeOnly.filter((p) => activeCategory === "All" || p.category?.name === activeCategory),
     [activeOnly, activeCategory]
@@ -107,6 +111,7 @@ export default function RetailPOSPage() {
     subtotal: pos.subtotal,
     grandTotal: pos.grandTotal,
     updateQty: pos.updateQty,
+    setQty: pos.setQty,
     setItemNote: pos.setItemNote,
     heldSales: pos.heldSales,
     heldSalesCount: pos.heldSales.length,
@@ -117,6 +122,7 @@ export default function RetailPOSPage() {
     onShowSplit: () => pos.setShowSplit(true),
     onShowCheckout: () => pos.setShowCheckout(true),
     onQuickAddProduct: pos.quickAdd,
+    products: pos.products,
     mode: "retail",
   };
 
@@ -130,6 +136,7 @@ export default function RetailPOSPage() {
               <PosSearchBar
                 products={pos.products}
                 onAdd={pos.quickAdd}
+                onAddUnit={pos.addToCartWithUnit}
                 onUnknownBarcode={(b) => { setQuickCreate({ barcode: b }); setQcForm({ name: "", sellingPrice: 0 }); }}
                 mode="retail"
                 scannerActive={showScanner}

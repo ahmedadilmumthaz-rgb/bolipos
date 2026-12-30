@@ -10,6 +10,7 @@ interface DropdownProps {
   className?: string;
   panelClassName?: string;
   closeOnSelect?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 export function Dropdown({
@@ -19,16 +20,25 @@ export function Dropdown({
   className,
   panelClassName,
   closeOnSelect = true,
+  onOpenChange,
 }: DropdownProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setOpen(false);
+        onOpenChangeRef.current?.(false);
+      }
     };
     const keyHandler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        onOpenChangeRef.current?.(false);
+      }
     };
     document.addEventListener("mousedown", handler);
     document.addEventListener("keydown", keyHandler);
@@ -38,11 +48,24 @@ export function Dropdown({
     };
   }, []);
 
-  const close = () => setOpen(false);
+  const close = () => {
+    setOpen(false);
+    onOpenChangeRef.current?.(false);
+  };
+
+  const toggle = () => {
+    setOpen((prev) => {
+      const next = !prev;
+      onOpenChangeRef.current?.(next);
+      return next;
+    });
+  };
 
   return (
     <div ref={ref} className={cn("relative", className)}>
-      {trigger(open)}
+      <div className="inline-flex" onClick={toggle}>
+        {trigger(open)}
+      </div>
       {open && (
         <div
           className={cn(
@@ -50,7 +73,10 @@ export function Dropdown({
             align === "left" ? "left-0" : "right-0",
             panelClassName
           )}
-          onClick={() => {
+          onClick={(e) => {
+            // Clicks on interactive items inside the panel should not bubble to
+            // the trigger wrapper (the panel is a sibling, but keep it safe).
+            e.stopPropagation();
             if (closeOnSelect) close();
           }}
         >

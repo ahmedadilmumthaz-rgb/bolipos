@@ -1,4 +1,4 @@
-import { IsString, IsNumber, IsOptional, IsArray, ValidateNested, IsInt, Min } from "class-validator";
+import { IsString, IsNumber, IsOptional, IsArray, ValidateNested, Min } from "class-validator";
 import { Type } from "class-transformer";
 
 export class SaleItemDto {
@@ -8,8 +8,9 @@ export class SaleItemDto {
   @IsString()
   productName!: string;
 
-  @IsInt()
-  @Min(1)
+  // Decimal quantities are allowed for products sold by weight/volume.
+  @IsNumber()
+  @Min(0.001)
   quantity!: number;
 
   @IsNumber()

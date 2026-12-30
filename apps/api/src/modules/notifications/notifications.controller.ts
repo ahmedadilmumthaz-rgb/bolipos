@@ -19,6 +19,11 @@ export class NotificationsController {
     return this.notificationsService.unreadCount(req.tenantId);
   }
 
+  @Put("read-all")
+  markAllRead(@Req() req: AuthenticatedRequest) {
+    return this.notificationsService.markAllRead(req.tenantId);
+  }
+
   @Put(":id/read")
   markRead(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
     return this.notificationsService.markRead(id, req.tenantId);

@@ -1,10 +1,10 @@
-import { IsString, IsInt } from "class-validator";
+import { IsString, IsNumber } from "class-validator";
 
 export class AdjustStockDto {
   @IsString()
   productId!: string;
 
-  @IsInt()
+  @IsNumber()
   quantity!: number;
 
   @IsString()

@@ -1,4 +1,35 @@
-import { IsString, IsOptional, IsNumber, IsBoolean, IsArray, IsInt, Min } from "class-validator";
+import { IsString, IsOptional, IsNumber, IsBoolean, IsArray, IsInt, Min, ValidateNested } from "class-validator";
+import { Type } from "class-transformer";
+
+export class ProductUnitInputDto {
+  @IsOptional()
+  @IsString()
+  id?: string;
+
+  @IsString()
+  name!: string;
+
+  @IsOptional()
+  @IsNumber()
+  scale?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  price?: number | null;
+
+  @IsOptional()
+  @IsString()
+  barcode?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  isBase?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isDefault?: boolean;
+}
 
 export class CreateProductDto {
   @IsString()
@@ -67,6 +98,16 @@ export class CreateProductDto {
   @IsOptional()
   @IsString()
   type?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isWeighted?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProductUnitInputDto)
+  units?: ProductUnitInputDto[];
 
   @IsOptional()
   @IsString()

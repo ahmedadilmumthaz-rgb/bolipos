@@ -19,6 +19,65 @@ export class ProductsService {
     return applyProductOverrides(products as any, overrides);
   }
 
+  /**
+   * Lightweight catalog for the POS screen. Returns only active, sellable
+   * products with the fields POS actually needs (no heavy unused relations) so
+   * large catalogs (thousands of items) load dramatically faster.
+   */
+  async findPosCatalog(tenantId: string, outletId?: string | null) {
+    const products = await this.prisma.product.findMany({
+      where: { tenantId, isActive: true, type: { not: "raw_material" } },
+      select: {
+        id: true,
+        name: true,
+        sku: true,
+        barcode: true,
+        sellingPrice: true,
+        costPrice: true,
+        image: true,
+        fallbackColor: true,
+        tags: true,
+        type: true,
+        isWeighted: true,
+        isActive: true,
+        isFavorite: true,
+        isPopular: true,
+        isTaxable: true,
+        tax: true,
+        trackStock: true,
+        stock: true,
+        category: { select: { id: true, name: true } },
+        unit: { select: { id: true, name: true } },
+        taxGroup: { select: { rate: true } },
+        variants: {
+          select: {
+            id: true,
+            name: true,
+            sku: true,
+            barcode: true,
+            priceAdjustment: true,
+            stock: true,
+            trackStock: true,
+          },
+        },
+        units: {
+          select: {
+            id: true,
+            name: true,
+            scale: true,
+            price: true,
+            barcode: true,
+            isBase: true,
+            isDefault: true,
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    const overrides = await getProductOverrides(this.prisma, tenantId, outletId);
+    return applyProductOverrides(products as any, overrides);
+  }
+
   async findAllPaginated(tenantId: string, search?: string, skip?: number, take?: number, outletId?: string | null) {
     const where: any = { tenantId };
     if (search) {
@@ -88,8 +147,8 @@ export class ProductsService {
   private async findBarcodeOwner(
     tenantId: string,
     barcode: string,
-    opts: { excludeProductId?: string; excludeVariantId?: string } = {},
-  ): Promise<{ type: "product" | "variant"; id: string; name: string } | null> {
+    opts: { excludeProductId?: string; excludeVariantId?: string; excludeUnitId?: string } = {},
+  ): Promise<{ type: "product" | "variant" | "unit"; id: string; name: string } | null> {
     const code = this.normalizeBarcode(barcode);
     if (!code) return null;
     const product = await this.prisma.product.findFirst({
@@ -102,14 +161,20 @@ export class ProductsService {
       select: { id: true, name: true },
     });
     if (variant) return { type: "variant", ...variant };
+    const unit = await this.prisma.productUnit.findFirst({
+      where: { tenantId, barcode: code, ...(opts.excludeUnitId ? { id: { not: opts.excludeUnitId } } : {}) },
+      select: { id: true, name: true, product: { select: { name: true } } },
+    });
+    if (unit) return { type: "unit", id: unit.id, name: `${unit.name} (${unit.product?.name || "product"})` };
 
     const canonical = canonicalBarcode(code);
     const suffix = canonical === "0" ? "" : canonical;
-    const [productCandidates, variantCandidates] = await Promise.all([
+    const barcodeFilter = suffix ? { not: null, endsWith: suffix, mode: "insensitive" as const } : { not: null };
+    const [productCandidates, variantCandidates, unitCandidates] = await Promise.all([
       this.prisma.product.findMany({
         where: {
           tenantId,
-          barcode: suffix ? { not: null, endsWith: suffix, mode: "insensitive" } : { not: null },
+          barcode: barcodeFilter,
           ...(opts.excludeProductId ? { id: { not: opts.excludeProductId } } : {}),
         },
         select: { id: true, name: true, barcode: true },
@@ -117,27 +182,38 @@ export class ProductsService {
       this.prisma.productVariant.findMany({
         where: {
           tenantId,
-          barcode: suffix ? { not: null, endsWith: suffix, mode: "insensitive" } : { not: null },
+          barcode: barcodeFilter,
           ...(opts.excludeVariantId ? { id: { not: opts.excludeVariantId } } : {}),
         },
         select: { id: true, name: true, barcode: true },
+      }),
+      this.prisma.productUnit.findMany({
+        where: {
+          tenantId,
+          barcode: barcodeFilter,
+          ...(opts.excludeUnitId ? { id: { not: opts.excludeUnitId } } : {}),
+        },
+        select: { id: true, name: true, barcode: true, product: { select: { name: true } } },
       }),
     ]);
     const looseProduct = productCandidates.find((p) => barcodesEquivalent(p.barcode, code));
     if (looseProduct) return { type: "product", id: looseProduct.id, name: looseProduct.name };
     const looseVariant = variantCandidates.find((v) => barcodesEquivalent(v.barcode, code));
     if (looseVariant) return { type: "variant", id: looseVariant.id, name: looseVariant.name };
+    const looseUnit = unitCandidates.find((u) => barcodesEquivalent(u.barcode, code));
+    if (looseUnit) return { type: "unit", id: looseUnit.id, name: `${looseUnit.name} (${looseUnit.product?.name || "product"})` };
     return null;
   }
 
   /**
-   * Barcodes must be unique within a tenant across both products and variants.
+   * Barcodes must be unique within a tenant across products, variants and
+   * selling units (e.g. a case/box barcode is different from the piece).
    * Throws a 409 with a human-readable message when the barcode is already used.
    */
   private async assertBarcodeAvailable(
     tenantId: string,
     barcode: string | null | undefined,
-    opts: { excludeProductId?: string; excludeVariantId?: string } = {},
+    opts: { excludeProductId?: string; excludeVariantId?: string; excludeUnitId?: string } = {},
   ): Promise<string | null> {
     const code = this.normalizeBarcode(barcode);
     if (!code) return null;
@@ -170,8 +246,102 @@ export class ProductsService {
     if (!master) throw new BadRequestException("Linked global catalog product not found");
   }
 
+  private normalizeUnitBarcode(value: any): string | null {
+    const code = (value ?? "").toString().trim();
+    return code || null;
+  }
+
+  /**
+   * Validate and normalize the selling-units payload sent with the Add/Edit
+   * Product form. Each unit may carry its own barcode (e.g. a case barcode),
+   * and barcodes share the tenant-wide namespace with products and variants.
+   */
+  private async prepareUnits(
+    tenantId: string,
+    units: any,
+    existingUnitIds: Set<string> = new Set(),
+    productBarcode?: string | null,
+  ) {
+    if (units === undefined) return undefined;
+    if (!Array.isArray(units)) throw new BadRequestException("Units must be an array");
+    const prepared: any[] = [];
+    const seen = new Set<string>();
+    let baseAssigned = false;
+    let defaultAssigned = false;
+    for (const raw of units) {
+      const name = String(raw?.name ?? "").trim();
+      if (!name) throw new BadRequestException("Unit name is required");
+      const scale = Number(raw?.scale) > 0 ? Number(raw.scale) : 1;
+      const isBase = !!raw?.isBase && !baseAssigned;
+      if (isBase) baseAssigned = true;
+      const isDefault = !!raw?.isDefault && !defaultAssigned;
+      if (isDefault) defaultAssigned = true;
+      const existingId = raw?.id && existingUnitIds.has(String(raw.id)) ? String(raw.id) : undefined;
+      const barcode = this.normalizeUnitBarcode(raw?.barcode);
+      if (barcode) {
+        const key = canonicalBarcode(barcode);
+        if (seen.has(key)) throw new ConflictException(`Barcode "${barcode}" is used by more than one selling unit`);
+        seen.add(key);
+        if (productBarcode && barcodesEquivalent(productBarcode, barcode)) {
+          throw new ConflictException(`Barcode "${barcode}" is used by both the product and a selling unit`);
+        }
+        const owner = await this.findBarcodeOwner(tenantId, barcode, { excludeUnitId: existingId });
+        if (owner) throw new ConflictException(`Barcode "${barcode}" is already used by ${owner.type} "${owner.name}"`);
+      }
+      prepared.push({
+        id: existingId,
+        name,
+        scale,
+        price: isBase ? null : this.normalizeUnitPrice(raw?.price),
+        barcode,
+        isBase,
+        isDefault,
+      });
+    }
+    return prepared;
+  }
+
+  private async syncUnits(tx: any, tenantId: string, productId: string, units: any[]) {
+    const existing = await tx.productUnit.findMany({ where: { productId, tenantId }, select: { id: true } });
+    const existingIds = new Set(existing.map((u: any) => u.id));
+    const keep = new Set<string>();
+    for (const unit of units) {
+      if (unit.id && existingIds.has(unit.id)) {
+        await tx.productUnit.update({
+          where: { id: unit.id },
+          data: {
+            name: unit.name,
+            scale: unit.scale,
+            price: unit.price,
+            barcode: unit.barcode,
+            isBase: unit.isBase,
+            isDefault: unit.isDefault,
+          },
+        });
+        keep.add(unit.id);
+      } else {
+        const created = await tx.productUnit.create({
+          data: {
+            tenantId,
+            productId,
+            name: unit.name,
+            scale: unit.scale,
+            price: unit.price,
+            barcode: unit.barcode,
+            isBase: unit.isBase,
+            isDefault: unit.isDefault,
+          },
+        });
+        keep.add(created.id);
+      }
+    }
+    const removeIds = existing.filter((u: any) => !keep.has(u.id)).map((u: any) => u.id);
+    if (removeIds.length > 0) await tx.productUnit.deleteMany({ where: { id: { in: removeIds } } });
+  }
+
   async create(tenantId: string, data: any) {
-    const rest = await this.resolveNamedRefs(tenantId, data);
+    const { units, ...rawData } = data || {};
+    const rest = await this.resolveNamedRefs(tenantId, rawData);
     for (const fk of ["brandId", "unitId", "taxGroupId", "categoryId", "preferredSupplierId", "masterProductId"]) {
       if (rest[fk] === "") rest[fk] = null;
     }
@@ -179,9 +349,20 @@ export class ProductsService {
     if (rest.barcode !== undefined) {
       rest.barcode = await this.assertBarcodeAvailable(tenantId, rest.barcode);
     }
-    const created = await this.prisma.product.create({
-      data: { ...rest, tenantId },
-      include: { category: true, brand: true, unit: true, taxGroup: true, variants: true, units: true },
+    const preparedUnits = await this.prepareUnits(tenantId, units, new Set(), rest.barcode);
+    const created = await this.prisma.$transaction(async (tx) => {
+      const product = await tx.product.create({
+        data: { ...rest, tenantId },
+        include: { category: true, brand: true, unit: true, taxGroup: true, variants: true, units: true },
+      });
+      if (preparedUnits !== undefined) {
+        await this.syncUnits(tx, tenantId, product.id, preparedUnits);
+        return tx.product.findUniqueOrThrow({
+          where: { id: product.id },
+          include: { category: true, brand: true, unit: true, taxGroup: true, variants: true, units: true },
+        });
+      }
+      return product;
     });
     if (created.barcode) {
       await this.recordCatalogSubmission(tenantId, created).catch((err) =>
@@ -261,8 +442,9 @@ export class ProductsService {
   }
 
   async update(id: string, tenantId: string, data: UpdateProductDto) {
-    await this.findOne(id, tenantId);
-    const rest = await this.resolveNamedRefs(tenantId, data as any);
+    const existingProduct = await this.findOne(id, tenantId);
+    const { units, ...rawData } = data as any;
+    const rest = await this.resolveNamedRefs(tenantId, rawData);
     const updateData: any = {};
     for (const key of Object.keys(rest) as (keyof UpdateProductDto)[]) {
       if (rest[key] !== undefined) updateData[key] = rest[key];
@@ -275,10 +457,26 @@ export class ProductsService {
     if (updateData.barcode !== undefined) {
       updateData.barcode = await this.assertBarcodeAvailable(tenantId, updateData.barcode, { excludeProductId: id });
     }
-    return this.prisma.product.update({
-      where: { id },
-      data: updateData,
-      include: { category: true, brand: true, unit: true, taxGroup: true, variants: true, units: true },
+    const existingUnitIds = units !== undefined
+      ? new Set(
+          (await this.prisma.productUnit.findMany({ where: { productId: id, tenantId }, select: { id: true } })).map(
+            (u) => u.id
+          )
+        )
+      : new Set<string>();
+    const effectiveBarcode = updateData.barcode !== undefined ? updateData.barcode : existingProduct.barcode;
+    const preparedUnits = await this.prepareUnits(tenantId, units, existingUnitIds, effectiveBarcode);
+    return this.prisma.$transaction(async (tx) => {
+      if (Object.keys(updateData).length > 0) {
+        await tx.product.update({ where: { id }, data: updateData });
+      }
+      if (preparedUnits !== undefined) {
+        await this.syncUnits(tx, tenantId, id, preparedUnits);
+      }
+      return tx.product.findUniqueOrThrow({
+        where: { id },
+        include: { category: true, brand: true, unit: true, taxGroup: true, variants: true, units: true },
+      });
     });
   }
 
@@ -328,11 +526,12 @@ export class ProductsService {
       const code = Array.from({ length: 8 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
       barcode = `INV${code}`;
       attempts++;
-      const [existingProduct, existingVariant] = await Promise.all([
+      const [existingProduct, existingVariant, existingUnit] = await Promise.all([
         this.prisma.product.findFirst({ where: { barcode, tenantId }, select: { id: true } }),
         this.prisma.productVariant.findFirst({ where: { barcode, tenantId }, select: { id: true } }),
+        this.prisma.productUnit.findFirst({ where: { barcode, tenantId }, select: { id: true } }),
       ]);
-      if (!existingProduct && !existingVariant) break;
+      if (!existingProduct && !existingVariant && !existingUnit) break;
     } while (attempts < 50);
 
     return this.prisma.product.update({
@@ -648,12 +847,13 @@ export class ProductsService {
     return Number.isFinite(n) && n >= 0 ? n : null;
   }
 
-  async addUnit(productId: string, tenantId: string, data: { name: string; scale: number; price?: number | null; isBase?: boolean; isDefault?: boolean }) {
+  async addUnit(productId: string, tenantId: string, data: { name: string; scale: number; price?: number | null; barcode?: string | null; isBase?: boolean; isDefault?: boolean }) {
     await this.findOne(productId, tenantId);
     const name = (data.name || "").trim();
     if (!name) throw new BadRequestException("Unit name is required");
     const isBase = !!data.isBase;
     const scale = Number(data.scale) > 0 ? Number(data.scale) : 1;
+    const barcode = await this.assertBarcodeAvailable(tenantId, data.barcode);
     if (isBase) {
       await this.prisma.productUnit.updateMany({ where: { productId }, data: { isBase: false } });
     }
@@ -668,6 +868,7 @@ export class ProductsService {
         scale,
         // Base unit always uses the product's base selling price.
         price: isBase ? null : this.normalizeUnitPrice(data.price),
+        barcode,
         isBase,
         isDefault: !!data.isDefault,
       },
@@ -688,6 +889,9 @@ export class ProductsService {
     if (data.isBase !== undefined) update.isBase = !!data.isBase;
     if (data.isDefault !== undefined) update.isDefault = !!data.isDefault;
     if (data.price !== undefined) update.price = this.normalizeUnitPrice(data.price);
+    if (data.barcode !== undefined) {
+      update.barcode = await this.assertBarcodeAvailable(tenantId, data.barcode, { excludeUnitId: unitId });
+    }
     const finalIsBase = update.isBase ?? unit.isBase;
     if (finalIsBase) update.price = null;
     if (update.isBase) {

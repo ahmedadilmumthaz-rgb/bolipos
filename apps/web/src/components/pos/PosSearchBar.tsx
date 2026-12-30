@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { Search, ScanLine, Camera, SlidersHorizontal } from "lucide-react";
-import type {Product} from "@/lib/pos/usePOS";
+import type {Product, ProductUnit} from "@/lib/pos/usePOS";
 import {formatCurrency} from "@/lib/currency";
 import {cn} from "@/lib/utils";
 import {barcodeMatchesQuery, barcodesMatch} from "@/lib/barcode";
@@ -10,6 +10,8 @@ import {barcodeMatchesQuery, barcodesMatch} from "@/lib/barcode";
 export interface PosSearchBarProps {
   products: Product[];
   onAdd: (product: Product) => void;
+  /** Called when a scanned code matches a selling-unit barcode (e.g. a case). */
+  onAddUnit?: (product: Product, unit: ProductUnit) => void;
   onUnknownBarcode?: (barcode: string) => void;
   mode?: "retail" | "restaurant" | "cafe";
   scannerActive?: boolean;
@@ -24,6 +26,7 @@ export interface PosSearchBarProps {
 export default function PosSearchBar({
   products,
   onAdd,
+  onAddUnit,
   onUnknownBarcode,
   mode = "restaurant",
   scannerActive,
@@ -44,32 +47,40 @@ export default function PosSearchBar({
   );
 
   const findExactCode = useCallback(
-    (raw: string) => {
+    (raw: string): { product: Product; unit?: ProductUnit } | undefined => {
       const q = raw.trim().toLowerCase();
       if (!q) return undefined;
-      return activeProducts.find((p) =>
+      const parent = activeProducts.find((p) =>
         barcodesMatch(p.barcode, raw) ||
         (p.sku && p.sku.trim().toLowerCase() === q) ||
         (p.variants || []).some((v) => barcodesMatch(v.barcode, raw) || (v.sku && v.sku.trim().toLowerCase() === q))
       );
+      if (parent) return { product: parent };
+      for (const p of activeProducts) {
+        const unit = (p.units || []).find((u) => barcodesMatch(u.barcode, raw));
+        if (unit) return { product: p, unit };
+      }
+      return undefined;
     },
     [activeProducts]
   );
 
+  const deferredValue = useDeferredValue(value);
   const matches = useMemo(() => {
-    const q = value.trim().toLowerCase();
+    const q = deferredValue.trim().toLowerCase();
     if (!q) return [];
-    const exact = findExactCode(value);
-    if (exact) return [exact];
+    const exact = findExactCode(deferredValue);
+    if (exact) return [exact.product];
     return activeProducts
       .filter((p) =>
         p.name.toLowerCase().includes(q) ||
-        barcodeMatchesQuery(p.barcode, value) ||
+        barcodeMatchesQuery(p.barcode, deferredValue) ||
         (p.sku && p.sku.toLowerCase().includes(q)) ||
-        (p.variants || []).some((v) => barcodeMatchesQuery(v.barcode, value))
+        (p.variants || []).some((v) => barcodeMatchesQuery(v.barcode, deferredValue)) ||
+        (p.units || []).some((u) => barcodeMatchesQuery(u.barcode, deferredValue))
       )
       .slice(0, 10);
-  }, [value, activeProducts, findExactCode]);
+  }, [deferredValue, activeProducts, findExactCode]);
 
   const runSearch = useCallback(() => {
     const q = value.trim().toLowerCase();
@@ -77,7 +88,8 @@ export default function PosSearchBar({
     setShowResults(false);
     const exact = findExactCode(value);
     if (exact) {
-      onAdd(exact);
+      if (exact.unit && onAddUnit) onAddUnit(exact.product, exact.unit);
+      else onAdd(exact.product);
       setValue("");
       return;
     }
@@ -90,7 +102,7 @@ export default function PosSearchBar({
       return;
     }
     if (mode === "retail" && onUnknownBarcode) onUnknownBarcode(value.trim());
-  }, [value, mode, activeProducts, onAdd, onUnknownBarcode, findExactCode]);
+  }, [value, mode, activeProducts, onAdd, onAddUnit, onUnknownBarcode, findExactCode]);
 
   const pick = (p: Product) => {
     onAdd(p);

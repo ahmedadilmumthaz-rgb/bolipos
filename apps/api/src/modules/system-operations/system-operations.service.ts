@@ -18,7 +18,8 @@ export class SystemOperationsService implements OnModuleInit {
       await this.prisma.$queryRaw`SELECT 1`;
       const requiredColumns: [string, string][] = [
         ["MasterProduct", "type"], ["MasterProduct", "unit"], ["MasterProduct", "tags"],
-        ["ProductUnit", "price"],
+        ["Product", "isWeighted"],
+        ["ProductUnit", "price"], ["ProductUnit", "barcode"],
         ["SaleItem", "unitName"], ["SaleItem", "unitScale"],
       ];
       const rows = await this.prisma.$queryRaw<{ table_name: string; column_name: string }[]>`
@@ -27,7 +28,8 @@ export class SystemOperationsService implements OnModuleInit {
         WHERE table_schema = current_schema()
           AND (
             (table_name = 'MasterProduct' AND column_name IN ('type','unit','tags'))
-            OR (table_name = 'ProductUnit' AND column_name = 'price')
+            OR (table_name = 'Product' AND column_name = 'isWeighted')
+            OR (table_name = 'ProductUnit' AND column_name IN ('price','barcode'))
             OR (table_name = 'SaleItem' AND column_name IN ('unitName','unitScale'))
           )`;
       const present = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));

@@ -19,7 +19,7 @@ import ProductCard from "@/components/pos/ProductCard";
 import HeldSalesPanel from "@/components/pos/HeldSalesPanel";
 import type {CartPanelProps} from "@/components/pos/CartPanel";
 import {api} from "@/lib/api";
-import {findProductByCode} from "@/lib/barcode";
+import {findProductAndUnitByCode} from "@/lib/barcode";
 import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import {useToast} from "@/components/Toast";
 import { Button, Modal, LoadingText } from "@/components/ui";
@@ -30,7 +30,10 @@ function CafePOSPageInner() {
   const [activeCategory, setActiveCategory] = useState("All");
   const [showScanner, setShowScanner] = useState(false);
 
-  const activeOnly = pos.products.filter((p) => p.isActive !== false);
+  const activeOnly = useMemo(
+    () => pos.products.filter((p) => p.isActive !== false),
+    [pos.products]
+  );
 
   const toggleFavorite = useCallback(async (product: any, next: boolean) => {
     try {
@@ -40,8 +43,8 @@ function CafePOSPageInner() {
     }
   }, []);
 
-  const popular = activeOnly.filter((p) => p.isPopular).slice(0, 10);
-  const favorites = activeOnly.filter((p) => p.isFavorite).slice(0, 10);
+  const popular = useMemo(() => activeOnly.filter((p) => p.isPopular).slice(0, 10), [activeOnly]);
+  const favorites = useMemo(() => activeOnly.filter((p) => p.isFavorite).slice(0, 10), [activeOnly]);
 
   const categories = useMemo(
     () => ["All", ...new Set(pos.products.map((p) => p.category?.name).filter(Boolean))] as string[],
@@ -81,6 +84,7 @@ function CafePOSPageInner() {
     subtotal: pos.subtotal,
     grandTotal: pos.grandTotal,
     updateQty: pos.updateQty,
+    setQty: pos.setQty,
     setItemNote: pos.setItemNote,
     heldSales: pos.heldSales,
     heldSalesCount: pos.heldSales.length,
@@ -91,6 +95,7 @@ function CafePOSPageInner() {
     onShowSplit: () => pos.setShowSplit(true),
     onShowCheckout: () => pos.setShowCheckout(true),
     onQuickAddProduct: pos.quickAdd,
+    products: pos.products,
     mode: "cafe",
   };
 
@@ -126,6 +131,7 @@ function CafePOSPageInner() {
               <PosSearchBar
                 products={pos.products}
                 onAdd={pos.quickAdd}
+                onAddUnit={pos.addToCartWithUnit}
                 onUnknownBarcode={() => {}}
                 mode="cafe"
                 placeholder="Search menu, barcode or SKU..."
@@ -276,8 +282,9 @@ function CafePOSPageInner() {
         onClose={() => setShowScanner(false)}
         onDetected={(code) => {
           setShowScanner(false);
-          const product = findProductByCode(pos.products, code);
-          if (product) pos.quickAdd(product);
+          const match = findProductAndUnitByCode(pos.products, code);
+          if (match?.unit) pos.addToCartWithUnit(match.product, match.unit);
+          else if (match) pos.quickAdd(match.product);
           else toast(`No product found for barcode "${code}"`, "error");
         }}
       />

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ShoppingCart, Clock, ReceiptText, Users, UtensilsCrossed, Star } from "lucide-react";
 import type {Product, HeldSale} from "@/lib/pos/usePOS";
 import {api} from "@/lib/api";
@@ -11,6 +11,8 @@ export interface CartEmptyStateProps {
   onResume: (sale: HeldSale) => void;
   onOpenHeld: () => void;
   onQuickAddProduct?: (product: Product) => void;
+  /** Already-loaded POS catalog — avoids re-fetching all products here. */
+  products?: Product[];
   mode?: "retail" | "restaurant" | "cafe";
 }
 
@@ -29,12 +31,16 @@ interface TodayStats {
   ordersToday?: number;
 }
 
-export default function CartEmptyState({ heldSales, onResume, onOpenHeld, onQuickAddProduct, mode }: CartEmptyStateProps) {
+export default function CartEmptyState({ heldSales, onResume, onOpenHeld, onQuickAddProduct, products, mode }: CartEmptyStateProps) {
   const [stats, setStats] = useState<TodayStats | null>(null);
   const [recent, setRecent] = useState<RecentSale[]>([]);
   const [openTables, setOpenTables] = useState<number>(0);
   const [customers, setCustomers] = useState<{ name: string; phone?: string }[]>([]);
-  const [favorites, setFavorites] = useState<Product[]>([]);
+
+  const favorites = useMemo(
+    () => (products || []).filter((p) => p.isFavorite && p.isActive !== false).slice(0, 3),
+    [products]
+  );
 
   useEffect(() => {
     let active = true;
@@ -56,16 +62,10 @@ export default function CartEmptyState({ heldSales, onResume, onOpenHeld, onQuic
       .get<{ id: string; name: string; phone?: string }[]>("/customers")
       .then((d) => active && setCustomers(Array.isArray(d) ? d.slice(0, 3) : []))
       .catch(() => {});
-    if (onQuickAddProduct) {
-      api
-        .get<Product[]>("/products")
-        .then((d) => active && setFavorites(Array.isArray(d) ? d.filter((p) => p.isFavorite && p.isActive !== false).slice(0, 3) : []))
-        .catch(() => {});
-    }
     return () => {
       active = false;
     };
-  }, [mode, onQuickAddProduct]);
+  }, [mode]);
 
   return (
     <div className="flex flex-col gap-3 py-2">

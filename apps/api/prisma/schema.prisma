@@ -266,7 +266,7 @@ model ProductOutlet {
   tenantId     String
   sellingPrice Float?
   costPrice    Float?
-  stock        Int?
+  stock        Float?
   updatedAt    DateTime @updatedAt
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
@@ -395,7 +395,7 @@ model Product {
   image               String?
   description         String?
   trackStock          Boolean  @default(false)
-  stock               Int      @default(0)
+  stock               Float    @default(0)
   lowStockThreshold   Int?     @default(10)
   reorderLevel        Int?
   targetStock         Int?
@@ -403,6 +403,7 @@ model Product {
   orderMultiple       Int?
   preferredSupplierId String?
   type                String   @default("standard") // standard | variant | serialized | kit | service | raw_material | digital
+  isWeighted          Boolean  @default(false) // sold by weight/volume; allows decimal quantities in POS
   fallbackColor       String? // hex color for POS grid when no image
   tags                String? // JSON array for search ["tag1","tag2"]
   isActive            Boolean  @default(true)
@@ -457,6 +458,7 @@ model ProductUnit {
   name      String // e.g. "case", "box", "piece"
   scale     Float // e.g. 24 = 1 case = 24 pcs
   price     Float? // optional selling price for this unit; null = scale × base selling price
+  barcode   String? // optional barcode for this selling unit (e.g. a case barcode)
   isBase    Boolean @default(false) // inventory unit
   isDefault Boolean @default(false) // POS sales unit
 
@@ -465,6 +467,7 @@ model ProductUnit {
 
   @@index([productId])
   @@index([tenantId])
+  @@index([barcode])
 }
 
 // ─── MasterProduct (shared catalog) ──────────────────────────
@@ -696,7 +699,7 @@ model ProductVariant {
   sku             String?
   barcode         String?
   priceAdjustment Float    @default(0)
-  stock           Int      @default(0)
+  stock           Float    @default(0)
   trackStock      Boolean  @default(true)
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
@@ -890,8 +893,8 @@ model SaleItem {
   saleId           String
   productId        String?
   productName      String
-  quantity         Int
-  refundedQuantity Int     @default(0)
+  quantity         Float
+  refundedQuantity Float   @default(0)
   unitPrice        Float
   totalPrice       Float
   modifiers        String?
@@ -941,7 +944,7 @@ model InvoiceItem {
   invoiceId   String
   productId   String?
   productName String
-  quantity    Int
+  quantity    Float
   unitPrice   Float
   totalPrice  Float
 
@@ -993,7 +996,7 @@ model QuoteItem {
   quoteId     String
   productId   String?
   productName String
-  quantity    Int
+  quantity    Float
   unitPrice   Float
   totalPrice  Float
 
@@ -1122,9 +1125,9 @@ model StockMovement {
   outletId      String?
   productId     String
   type          String // sale, refund, void, purchase_receipt, purchase_return, transfer, adjustment, wastage, count_adjustment
-  quantity      Int
-  beforeQty     Int      @default(0)
-  afterQty      Int      @default(0)
+  quantity      Float
+  beforeQty     Float    @default(0)
+  afterQty      Float    @default(0)
   referenceType String? // sale, refund, purchase_order, stock_count, transfer, adjustment
   referenceId   String?
   performedBy   String?
@@ -1147,7 +1150,7 @@ model StockTransfer {
   sourceOutletId String?
   destOutletId   String?
   productId      String?
-  quantity       Int?
+  quantity       Float?
   status         String   @default("pending") // pending, accepted, rejected, cancelled
   notes          String?
   createdAt      DateTime @default(now())
@@ -1168,7 +1171,7 @@ model StockTransferItem {
   id         String @id @default(cuid())
   transferId String
   productId  String
-  quantity   Int
+  quantity   Float
 
   transfer StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
   product  Product?      @relation(fields: [productId], references: [id])
@@ -1210,7 +1213,7 @@ model OutletStockRequestItem {
   id        String @id @default(cuid())
   requestId String
   productId String
-  quantity  Int
+  quantity  Float
 
   request OutletStockRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
   product Product?           @relation(fields: [productId], references: [id])
@@ -1225,7 +1228,7 @@ model StockBatch {
   outletId    String?
   productId   String
   batchNumber String
-  quantity    Int       @default(0)
+  quantity    Float     @default(0)
   costPrice   Float?
   expiryDate  DateTime?
   receivedAt  DateTime  @default(now())
@@ -1263,9 +1266,9 @@ model StockCountItem {
   id           String  @id @default(cuid())
   stockCountId String
   productId    String
-  expectedQty  Int     @default(0)
-  countedQty   Int     @default(0)
-  variance     Int     @default(0)
+  expectedQty  Float   @default(0)
+  countedQty   Float   @default(0)
+  variance     Float   @default(0)
   notes        String?
 
   stockCount StockCount @relation(fields: [stockCountId], references: [id], onDelete: Cascade)
@@ -1526,7 +1529,7 @@ model RfqItem {
   id         String  @id @default(cuid())
   rfqId      String
   productId  String
-  quantity   Int
+  quantity   Float
   budgetCost Float? // reference/budget unit cost, optional
   notes      String?
 
@@ -1581,7 +1584,7 @@ model SupplierQuoteItem {
   id        String  @id @default(cuid())
   quoteId   String
   productId String
-  quantity  Int
+  quantity  Float
   unitCost  Float
   totalCost Float
   leadTimeDays Int?
@@ -1647,11 +1650,11 @@ model PurchaseOrderItem {
   id               String @id @default(cuid())
   purchaseOrderId  String
   productId        String
-  quantity         Int
+  quantity         Float
   unitCost         Float
   totalCost        Float
-  receivedQuantity Int    @default(0)
-  returnedQuantity Int    @default(0)
+  receivedQuantity Float  @default(0)
+  returnedQuantity Float  @default(0)
 
   purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   product       Product       @relation(fields: [productId], references: [id])
@@ -1744,7 +1747,7 @@ model GoodsReceiptItem {
   goodsReceiptId      String
   purchaseOrderItemId String?
   productId           String
-  quantityReceived    Int
+  quantityReceived    Float
   unitCost            Float
 
   goodsReceipt      GoodsReceipt       @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
@@ -1786,7 +1789,7 @@ model SupplierReturnItem {
   supplierReturnId  String
   purchaseOrderItemId String
   productId         String
-  quantity          Int
+  quantity          Float
   unitCost          Float
   totalCost         Float
 
@@ -1945,7 +1948,7 @@ model ProductionRun {
   outletId   String?
   productId  String
   batchRef   String?
-  quantity   Int
+  quantity   Float
   status     String   @default("completed") // completed | cancelled
   notes      String?
   createdBy  String?

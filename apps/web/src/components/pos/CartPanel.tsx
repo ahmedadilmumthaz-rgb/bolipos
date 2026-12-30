@@ -33,6 +33,7 @@ export interface CartPanelProps {
   subtotal: number;
   grandTotal: number;
   updateQty: (index: number, delta: number) => void;
+  setQty: (index: number, qty: number) => void;
   setItemNote: (index: number, note: string) => void;
   setItemCourse?: (index: number, course: string) => void;
   setItemSeat?: (index: number, seat: string) => void;
@@ -45,6 +46,7 @@ export interface CartPanelProps {
   onShowSplit: () => void;
   onShowCheckout: () => void;
   onQuickAddProduct?: (product: Product) => void;
+  products?: Product[];
   mode?: "retail" | "restaurant" | "cafe";
   onClose?: () => void;
 }
@@ -70,6 +72,7 @@ export default function CartPanel({
   subtotal,
   grandTotal,
   updateQty,
+  setQty,
   setItemNote,
   setItemCourse,
   setItemSeat,
@@ -82,6 +85,7 @@ export default function CartPanel({
   onShowSplit,
   onShowCheckout,
   onQuickAddProduct,
+  products,
   mode,
   onClose,
 }: CartPanelProps) {
@@ -142,6 +146,7 @@ export default function CartPanel({
             onResume={() => onOpenHeldSales()}
             onOpenHeld={onOpenHeldSales}
             onQuickAddProduct={onQuickAddProduct}
+            products={products}
             mode={mode}
           />
         ) : (
@@ -151,6 +156,7 @@ export default function CartPanel({
               item={item}
               index={index}
               updateQty={updateQty}
+              onSetQty={setQty}
               onSetNote={setItemNote}
               onRemove={removeItem}
               onSetCourse={setItemCourse}

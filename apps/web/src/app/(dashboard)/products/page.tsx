@@ -21,6 +21,7 @@ interface Product {
   stock: number;
   trackStock: boolean;
   type: string;
+  isWeighted?: boolean;
   costPrice: number;
   sku: string;
   barcode?: string;
@@ -31,14 +32,16 @@ interface Product {
   brandId?: string;
   unitId?: string;
   taxGroupId?: string;
+  image?: string;
+  units?: ProductUnit[];
 }
 
 interface ProductUnit {
-  id: string; name: string; scale: number; price?: number | null; isBase: boolean; isDefault: boolean;
+  id: string; name: string; scale: number; price?: number | null; barcode?: string | null; isBase: boolean; isDefault: boolean;
 }
 
 interface UnitFormState {
-  name: string; scale: number; price: string; isBase: boolean; isDefault: boolean;
+  name: string; scale: number; price: string; barcode: string; isBase: boolean; isDefault: boolean;
 }
 
 interface Category {
@@ -62,14 +65,44 @@ interface RecipeItem {
 }
 
 const PRODUCT_TYPES = [
-  { key: "standard", label: "Standard", desc: "Regular product" },
-  { key: "variant", label: "Variant", desc: "Multiple options" },
-  { key: "serialized", label: "Serialized", desc: "Track by serial" },
-  { key: "kit", label: "Kit/Assembly", desc: "Bundled items" },
-  { key: "service", label: "Service", desc: "Non-physical" },
-  { key: "raw_material", label: "Raw Material", desc: "Ingredient only" },
-  { key: "digital", label: "Digital/Voucher", desc: "Code based" },
+  {
+    key: "standard", label: "Standard", desc: "Regular product",
+    tracksStock: true, forceStock: false, hasBarcode: true, hasUnits: true, allowsWeighted: true,
+    hint: "Physical product sold at POS. It can have selling units (piece, dozen, case) with their own prices and barcodes, or be sold by weight/volume.",
+  },
+  {
+    key: "variant", label: "Variant", desc: "Multiple options",
+    tracksStock: false, forceStock: false, hasBarcode: true, hasUnits: false, allowsWeighted: false,
+    hint: "Save the product first, then add its variants (options, prices, stock and barcodes) from the Variants button in the product list.",
+  },
+  {
+    key: "serialized", label: "Serialized", desc: "Track by serial",
+    tracksStock: true, forceStock: true, hasBarcode: true, hasUnits: false, allowsWeighted: false,
+    hint: "Each item is tracked individually by serial number. Stock tracking is required.",
+  },
+  {
+    key: "kit", label: "Kit/Assembly", desc: "Bundled items",
+    tracksStock: true, forceStock: false, hasBarcode: true, hasUnits: true, allowsWeighted: false,
+    hint: "A kit is assembled from component products. Add its components in Recipe after saving.",
+  },
+  {
+    key: "service", label: "Service", desc: "Non-physical",
+    tracksStock: false, forceStock: false, hasBarcode: false, hasUnits: true, allowsWeighted: false,
+    hint: "Services are not stock-tracked. Selling units such as hour or session can still be added.",
+  },
+  {
+    key: "raw_material", label: "Raw Material", desc: "Ingredient only",
+    tracksStock: true, forceStock: true, hasBarcode: false, hasUnits: false, allowsWeighted: true,
+    hint: "Raw materials are used in recipes and stock — they are hidden from POS so they cannot be sold directly.",
+  },
+  {
+    key: "digital", label: "Digital/Voucher", desc: "Code based",
+    tracksStock: false, forceStock: false, hasBarcode: true, hasUnits: false, allowsWeighted: false,
+    hint: "Digital products and vouchers are not stock-tracked. The barcode can be used as the voucher code.",
+  },
 ];
+
+const WEIGHT_UNITS = ["g", "gram", "grams", "kg", "kilogram", "kilograms", "ml", "l", "liter", "liters", "litre", "litres"];
 
 const COLOR_OPTIONS = ["#6366f1", "#22c55e", "#f97316", "#ef4444", "#8b5cf6", "#ec4899", "#06b6d4", "#eab308", "#14b8a6", "#f59e0b"];
 
@@ -105,6 +138,7 @@ export default function ProductsPage() {
     tax: 0,
     trackStock: false,
     type: "standard",
+    isWeighted: false,
     fallbackColor: "",
     tags: "",
     reorderLevel: 0,
@@ -148,27 +182,36 @@ export default function ProductsPage() {
   const [editVariant, setEditVariant] = useState<any | null>(null);
   const [vForm, setVForm] = useState({ name: "", sku: "", barcode: "", priceAdjustment: 0, stock: 0, trackStock: true });
 
-  // Per-product selling units (1 base unit = N pieces).
+  // Per-product selling units (1 base unit = N pieces), saved with the form.
   const [productUnits, setProductUnits] = useState<ProductUnit[]>([]);
-  const [unitDraft, setUnitDraft] = useState<UnitFormState>({ name: "", scale: 1, price: "", isBase: false, isDefault: false });
+  const emptyUnitDraft = (): UnitFormState => ({ name: "", scale: 1, price: "", barcode: "", isBase: false, isDefault: false });
+  const [unitDraft, setUnitDraft] = useState<UnitFormState>(emptyUnitDraft());
   const [unitEditId, setUnitEditId] = useState<string | null>(null);
-  const [unitEdit, setUnitEdit] = useState<UnitFormState>({ name: "", scale: 1, price: "", isBase: false, isDefault: false });
-
-  const unitPayload = (u: UnitFormState) => ({
-    name: u.name.trim(),
-    scale: Number(u.scale) || 1,
-    price: u.isBase || u.price === "" ? null : Number(u.price),
-    isBase: u.isBase,
-    isDefault: u.isDefault,
-  });
+  const [unitEdit, setUnitEdit] = useState<UnitFormState>(emptyUnitDraft());
+  const typeMeta = PRODUCT_TYPES.find((t) => t.key === form.type) || PRODUCT_TYPES[0];
 
   const loadUnits = useCallback((productId: string) => {
-    api.get<ProductUnit[]>(`/products/${productId}/units`).then(setProductUnits).catch(() => setProductUnits([]));
+    api.get<ProductUnit[]>(`/products/${productId}/units`)
+      .then((rows) => setProductUnits((rows || []).map((u) => ({ ...u, barcode: u.barcode || null, price: u.price != null ? Number(u.price) : null }))))
+      .catch(() => setProductUnits([]));
   }, []);
 
   useEffect(() => {
-    if (editing) loadUnits(editing.id); else setProductUnits([]);
+    if (editing) loadUnits(editing.id);
+    else { setProductUnits([]); setUnitDraft(emptyUnitDraft()); setUnitEditId(null); }
   }, [editing, loadUnits]);
+
+  const selectProductType = (key: string) => {
+    const meta = PRODUCT_TYPES.find((t) => t.key === key) || PRODUCT_TYPES[0];
+    setForm((prev) => ({
+      ...prev,
+      type: meta.key,
+      trackStock: meta.forceStock ? true : (meta.tracksStock ? prev.trackStock : false),
+      stock: meta.tracksStock ? prev.stock : 0,
+      isWeighted: meta.allowsWeighted ? prev.isWeighted : false,
+      ...(meta.tracksStock ? {} : { reorderLevel: 0, targetStock: 0, minimumOrderQty: 0, orderMultiple: 0 }),
+    }));
+  };
 
   useEffect(() => { setPage(1); }, [search, showArchived]);
 
@@ -193,33 +236,50 @@ export default function ProductsPage() {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [form.barcode, editing, showForm]);
 
-  const addUnit = async () => {
-    if (!editing || !unitDraft.name.trim()) { toast("Unit name is required", "error"); return; }
-    try {
-      await api.post(`/products/${editing.id}/units`, unitPayload(unitDraft));
-      loadUnits(editing.id);
-      setUnitDraft({ name: "", scale: 1, price: "", isBase: false, isDefault: false });
-      toast("Unit added!", "success");
-    } catch (err: any) { toast(err?.message || "Failed to add unit", "error"); }
+  const localUnit = (u: UnitFormState, id?: string): ProductUnit => {
+    const parsedPrice = Number(u.price);
+    return {
+      id: id || `new-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: u.name.trim(),
+      scale: Number(u.scale) > 0 ? Number(u.scale) : 1,
+      price: u.isBase || u.price === "" || !Number.isFinite(parsedPrice) ? null : parsedPrice,
+      barcode: u.barcode.trim() || null,
+      isBase: u.isBase,
+      isDefault: u.isDefault,
+    };
   };
 
-  const saveUnitEdit = async (unitId: string) => {
-    if (!editing) return;
-    try {
-      await api.put(`/products/${editing.id}/units/${unitId}`, unitPayload(unitEdit));
-      setUnitEditId(null);
-      loadUnits(editing.id);
-      toast("Unit updated!", "success");
-    } catch (err: any) { toast(err?.message || "Failed to update unit", "error"); }
+  const addUnit = () => {
+    if (!unitDraft.name.trim()) { toast("Unit name is required", "error"); return; }
+    setProductUnits((prev) => [
+      ...prev.map((u) => ({
+        ...u,
+        isBase: unitDraft.isBase ? false : u.isBase,
+        isDefault: unitDraft.isDefault ? false : u.isDefault,
+      })),
+      localUnit(unitDraft),
+    ]);
+    setUnitDraft(emptyUnitDraft());
+    toast("Unit added — save the product to keep it", "success");
   };
 
-  const deleteUnit = async (unitId: string) => {
-    if (!editing) return;
-    try {
-      await api.delete(`/products/${editing.id}/units/${unitId}`);
-      loadUnits(editing.id);
-      toast("Unit deleted", "success");
-    } catch { toast("Failed to delete unit", "error"); }
+  const saveUnitEdit = (unitId: string) => {
+    if (!unitEdit.name.trim()) { toast("Unit name is required", "error"); return; }
+    setProductUnits((prev) => prev.map((u) => {
+      if (u.id === unitId) return localUnit(unitEdit, u.id);
+      return {
+        ...u,
+        isBase: unitEdit.isBase ? false : u.isBase,
+        isDefault: unitEdit.isDefault ? false : u.isDefault,
+      };
+    }));
+    setUnitEditId(null);
+    toast("Unit updated — save the product to keep it", "success");
+  };
+
+  const deleteUnit = (unitId: string) => {
+    setProductUnits((prev) => prev.filter((u) => u.id !== unitId));
+    toast("Unit removed — save the product to apply", "success");
   };
 
   const openVariants = async (product: Product) => {
@@ -311,6 +371,7 @@ export default function ProductsPage() {
     tax: 0,
     trackStock: false,
     type: "standard",
+    isWeighted: false,
     fallbackColor: "",
     tags: "",
     reorderLevel: 0,
@@ -322,20 +383,38 @@ export default function ProductsPage() {
   });
 
   const handleSave = async () => {
-    if (barcodeTaken) {
+    const meta = PRODUCT_TYPES.find((t) => t.key === form.type) || PRODUCT_TYPES[0];
+    if (meta.hasBarcode && barcodeTaken) {
       toast(`Barcode "${form.barcode.trim()}" is already used by ${barcodeTaken.type} "${barcodeTaken.usedBy}". Use a unique barcode.`, "error");
       return;
     }
+    const payload = {
+      ...form,
+      barcode: meta.hasBarcode ? form.barcode.trim() : "",
+      trackStock: meta.tracksStock ? (meta.forceStock ? true : form.trackStock) : false,
+      stock: meta.tracksStock ? form.stock : 0,
+      isWeighted: meta.allowsWeighted ? form.isWeighted : false,
+      units: productUnits.map((u) => ({
+        id: u.id && !u.id.startsWith("new-") ? u.id : undefined,
+        name: u.name,
+        scale: Number(u.scale) > 0 ? Number(u.scale) : 1,
+        price: u.isBase ? null : (u.price != null && Number.isFinite(Number(u.price)) ? Number(u.price) : null),
+        barcode: u.barcode?.trim() || null,
+        isBase: !!u.isBase,
+        isDefault: !!u.isDefault,
+      })),
+    };
     try {
       if (editing) {
-        const updated = await api.put<Product>(`/products/${editing.id}`, form);
+        const updated = await api.put<Product>(`/products/${editing.id}`, payload);
         setProducts(products.map((p) => (p.id === editing.id ? updated : p)));
       } else {
-        const created = await api.post<Product>("/products", form);
+        const created = await api.post<Product>("/products", payload);
         setProducts([created, ...products]);
       }
       setShowForm(false);
       setEditing(null);
+      setProductUnits([]);
       toast(editing ? "Product updated!" : "Product created!", "success");
     } catch (err: any) {
       console.error("Failed to save product", err);
@@ -422,16 +501,23 @@ body{font-family:'Courier New',monospace;padding:20px}
       tax: product.tax || 0,
       trackStock: product.trackStock,
       type: (product as any).type || "standard",
+      isWeighted: (product as any).isWeighted ?? false,
       fallbackColor: "",
       tags: "",
       reorderLevel: 0, targetStock: 0, minimumOrderQty: 0, orderMultiple: 0, preferredSupplierId: "",
       masterProductId: (product as any).masterProductId || "",
     });
+    setProductUnits([]);
+    setUnitDraft(emptyUnitDraft());
+    setUnitEditId(null);
+    setEditing(null);
     setShowForm(true);
   };
 
   const handleEdit = (product: Product) => {
     setEditing(product);
+    setUnitEditId(null);
+    setUnitDraft(emptyUnitDraft());
     setForm({
       name: product.name,
       categoryId: product.category?.id || "",
@@ -453,6 +539,7 @@ body{font-family:'Courier New',monospace;padding:20px}
       tax: product.tax || 0,
       trackStock: product.trackStock,
       type: (product as any).type || "standard",
+      isWeighted: (product as any).isWeighted ?? false,
       fallbackColor: (product as any).fallbackColor || "",
       tags: (product as any).tags || "",
       reorderLevel: (product as any).reorderLevel ?? 0,
@@ -692,6 +779,9 @@ body{font-family:'Courier New',monospace;padding:20px}
           <Button
             onClick={() => {
               setEditing(null);
+              setProductUnits([]);
+              setUnitDraft(emptyUnitDraft());
+              setUnitEditId(null);
               setForm({ ...resetForm(), sku: generateSku() });
               setShowForm(true);
             }}
@@ -749,13 +839,18 @@ body{font-family:'Courier New',monospace;padding:20px}
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1.5">Product Type</p>
               <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2">
                 {PRODUCT_TYPES.map((t) => (
-                  <button key={t.key} type="button" onClick={() => setForm({ ...form, type: t.key })}
+                  <button key={t.key} type="button" onClick={() => selectProductType(t.key)}
                     className={`text-left p-2.5 rounded-xl border-2 transition text-xs ${form.type === t.key ? "border-sales bg-sales-light dark:bg-sales/20" : "border-slate-200 hover:border-slate-300 dark:border-slate-700"}`}>
                     <p className="font-semibold text-slate-800 dark:text-slate-100 text-sm">{t.label}</p>
                     <p className="text-xs text-slate-400 mt-0.5">{t.desc}</p>
                   </button>
                 ))}
               </div>
+              {typeMeta.hint && (
+                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2">
+                  <strong className="capitalize">{typeMeta.label}:</strong> {typeMeta.hint}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -775,9 +870,10 @@ body{font-family:'Courier New',monospace;padding:20px}
                   {brands.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
                 </Select>
               </Field>
-              <Field><Input type="number" placeholder="Selling Price *" value={form.sellingPrice || ""} onChange={(e) => setForm({ ...form, sellingPrice: Number(e.target.value) })} /></Field>
-              <Field><Input type="number" placeholder="Cost Price" value={form.costPrice || ""} onChange={(e) => setForm({ ...form, costPrice: Number(e.target.value) })} /></Field>
+              <Field><Input type="number" step="0.01" placeholder={form.type === "raw_material" ? "Selling Price (0 if not sold)" : "Selling Price *"} value={form.sellingPrice || ""} onChange={(e) => setForm({ ...form, sellingPrice: Number(e.target.value) })} /></Field>
+              <Field><Input type="number" step="0.01" placeholder="Cost Price" value={form.costPrice || ""} onChange={(e) => setForm({ ...form, costPrice: Number(e.target.value) })} /></Field>
               <Field><Input placeholder="SKU" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></Field>
+              {typeMeta.hasBarcode && (
               <div>
                 <Label>Barcode</Label>
                 <div className="flex gap-2">
@@ -799,6 +895,7 @@ body{font-family:'Courier New',monospace;padding:20px}
                   <p className="text-xs text-slate-400 mt-1">Checking barcode...</p>
                 )}
               </div>
+              )}
               {barcodeFound && (
                 <div className="md:col-span-4 bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 rounded-xl px-4 py-3 text-sm text-green-800 dark:text-green-400 flex items-center gap-3">
                   {barcodeFound.imageUrl && <img src={barcodeFound.imageUrl} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />}
@@ -815,11 +912,25 @@ body{font-family:'Courier New',monospace;padding:20px}
                   </div>
                 </div>
               )}
-              <Field><Input type="number" placeholder="Stock" value={form.stock || ""} onChange={(e) => setForm({ ...form, stock: Number(e.target.value) })} /></Field>
+              {typeMeta.tracksStock && (
+                <Field>
+                  <Label>{form.isWeighted ? "Opening Stock (weight / volume allowed)" : "Opening Stock"}</Label>
+                  <Input type="number" step={form.isWeighted ? "0.001" : "1"} placeholder="Stock" value={form.stock || ""} onChange={(e) => setForm({ ...form, stock: Number(e.target.value) })} />
+                </Field>
+              )}
               <Field><Input placeholder="Tags (comma separated)" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} /></Field>
               <Field>
-                <Label>Unit</Label>
-                <Select value={form.unitId} onChange={(e) => setForm({ ...form, unitId: e.target.value })}>
+                <Label>{form.type === "raw_material" ? "Base / Stock Unit" : "Unit"}</Label>
+                <Select value={form.unitId} onChange={(e) => {
+                  const unitId = e.target.value;
+                  const unit = units.find((u) => u.id === unitId);
+                  const isWeightUnit = !!unit && WEIGHT_UNITS.includes(unit.name.trim().toLowerCase());
+                  setForm({
+                    ...form,
+                    unitId,
+                    ...(isWeightUnit && typeMeta.allowsWeighted ? { isWeighted: true } : {}),
+                  });
+                }}>
                   <option value="">No unit</option>
                   {units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </Select>
@@ -853,7 +964,12 @@ body{font-family:'Courier New',monospace;padding:20px}
                 <Label>Description</Label>
                 <Input placeholder="Optional description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
               </div>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.trackStock} onChange={(e) => setForm({ ...form, trackStock: e.target.checked })} className="w-4 h-4 accent-sales" /> Track Stock</label>
+              {typeMeta.tracksStock && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={typeMeta.forceStock ? true : form.trackStock} disabled={typeMeta.forceStock} onChange={(e) => setForm({ ...form, trackStock: e.target.checked })} className="w-4 h-4 accent-sales" />
+                  Track Stock {typeMeta.forceStock && <span className="text-xs text-slate-400">(required)</span>}
+                </label>
+              )}
               <label className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
@@ -869,7 +985,18 @@ body{font-family:'Courier New',monospace;padding:20px}
                   This product is marked tax-exempt — no tax will be added in POS or on documents.
                 </p>
               )}
-              {form.trackStock && (
+              {typeMeta.allowsWeighted && (
+                <div className="md:col-span-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-700/30 px-4 py-3">
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <input type="checkbox" checked={form.isWeighted} onChange={(e) => setForm({ ...form, isWeighted: e.target.checked })} className="w-4 h-4 accent-sales" />
+                    Sold by weight / volume (allow decimal quantities)
+                  </label>
+                  <p className="text-[11px] text-slate-400 mt-1 ml-6">
+                    Use for items sold in grams, kilograms, millilitres or litres. In POS the cashier can type a quantity like 0.25 kg or 200 g instead of pressing + repeatedly.
+                  </p>
+                </div>
+              )}
+              {typeMeta.tracksStock && (typeMeta.forceStock || form.trackStock) && (
                 <div className="md:col-span-4 border-t pt-3 mt-1">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Reorder Settings</p>
                   <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
@@ -887,22 +1014,25 @@ body{font-family:'Courier New',monospace;padding:20px}
                   </div>
                 </div>
               )}
-              {/* Per-product selling units (editing only — units belong to a saved product) */}
-              {editing && (
+              {/* Per-product selling units — saved with the product (add/edit both) */}
+              {typeMeta.hasUnits && (
                 <div className="md:col-span-4 border-t pt-3 mt-1">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Selling Units <span className="normal-case font-normal text-slate-400">(e.g. 1 case = 24 pcs)</span></p>
-                  <p className="text-[11px] text-slate-400 mb-2">Base unit sells at the product selling price. Extra units can have their own price — leave price blank to use scale × base price.</p>
-                  <div className="space-y-1.5 mb-2">
+                  <p className="text-[11px] text-slate-400 mb-2">
+                    Base unit sells at the product selling price. Extra units can have their own price — leave price blank to use scale × base price. Give each unit its own barcode (e.g. the case or box barcode) so scanning it in POS adds that unit directly.
+                  </p>
+                  <div className="space-y-2 mb-2">
                     {productUnits.map((u) => (
                       <div key={u.id} className="flex items-center gap-2 text-sm flex-wrap">
                         {unitEditId === u.id ? (
                           <>
-                            <Input className="!w-28" value={unitEdit.name} onChange={(e) => setUnitEdit({ ...unitEdit, name: e.target.value })} placeholder="Name" />
-                            <Input className="!w-20" type="number" step="0.01" value={unitEdit.scale} onChange={(e) => setUnitEdit({ ...unitEdit, scale: Number(e.target.value) })} title="Base units per unit" />
-                            <Input className="!w-28" type="number" step="0.01" min={0} disabled={unitEdit.isBase}
+                            <Input className="!w-24" value={unitEdit.name} onChange={(e) => setUnitEdit({ ...unitEdit, name: e.target.value })} placeholder="Name" />
+                            <Input className="!w-16" type="number" step="0.01" value={unitEdit.scale} onChange={(e) => setUnitEdit({ ...unitEdit, scale: Number(e.target.value) })} title="Base units per unit" />
+                            <Input className="!w-24" type="number" step="0.01" min={0} disabled={unitEdit.isBase}
                               value={unitEdit.price}
                               placeholder={unitEdit.isBase ? "Base price" : `Auto ${((Number(unitEdit.scale) || 1) * form.sellingPrice).toFixed(2)}`}
                               onChange={(e) => setUnitEdit({ ...unitEdit, price: e.target.value })} title="Selling price for this unit" />
+                            <Input className="!w-36" value={unitEdit.barcode} onChange={(e) => setUnitEdit({ ...unitEdit, barcode: e.target.value })} placeholder="Unit barcode (optional)" title="Barcode for this selling unit" />
                             <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitEdit.isBase} onChange={(e) => setUnitEdit({ ...unitEdit, isBase: e.target.checked, ...(e.target.checked ? { price: "" } : {}) })} /> base</label>
                             <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitEdit.isDefault} onChange={(e) => setUnitEdit({ ...unitEdit, isDefault: e.target.checked })} /> POS default</label>
                             <Button size="xs" onClick={() => saveUnitEdit(u.id)}>Save</Button>
@@ -910,8 +1040,8 @@ body{font-family:'Courier New',monospace;padding:20px}
                           </>
                         ) : (
                           <>
-                            <span className="font-medium w-28 truncate">{u.name}</span>
-                            <span className="text-slate-500 dark:text-slate-400">× {u.scale}</span>
+                            <span className="font-medium w-24 truncate">{u.name}</span>
+                            <span className="text-slate-500 dark:text-slate-400 w-20">× {u.scale}</span>
                             <span className="text-xs text-slate-600 dark:text-slate-300 w-32">
                               {u.isBase
                                 ? "Base price"
@@ -919,23 +1049,27 @@ body{font-family:'Courier New',monospace;padding:20px}
                                   ? `Price MVR ${Number(u.price).toFixed(2)}`
                                   : `Auto MVR ${(u.scale * form.sellingPrice).toFixed(2)}`}
                             </span>
+                            <span className="text-xs font-mono text-slate-500 dark:text-slate-400 w-36 truncate" title={u.barcode || ""}>
+                              {u.barcode ? `Barcode ${u.barcode}` : "No barcode"}
+                            </span>
                             {u.isBase && <Badge variant="neutral">base</Badge>}
                             {u.isDefault && <Badge variant="primary">POS default</Badge>}
-                            <button type="button" className="text-sales text-xs font-medium" onClick={() => { setUnitEditId(u.id); setUnitEdit({ name: u.name, scale: u.scale, price: u.price != null ? String(u.price) : "", isBase: u.isBase, isDefault: u.isDefault }); }}>Edit</button>
+                            <button type="button" className="text-sales text-xs font-medium" onClick={() => { setUnitEditId(u.id); setUnitEdit({ name: u.name, scale: u.scale, price: u.price != null ? String(u.price) : "", barcode: u.barcode || "", isBase: u.isBase, isDefault: u.isDefault }); }}>Edit</button>
                             <button type="button" className="text-red-500 text-xs font-medium hover:text-red-700" onClick={() => deleteUnit(u.id)}>Delete</button>
                           </>
                         )}
                       </div>
                     ))}
-                    {productUnits.length === 0 && <p className="text-xs text-slate-400">No units defined — the product sells in single pieces.</p>}
+                    {productUnits.length === 0 && <p className="text-xs text-slate-400">No units defined — the product sells in single {form.unitId ? "base units" : "pieces"}.</p>}
                   </div>
                   <div className="flex items-center gap-2 text-sm flex-wrap">
-                    <Input className="!w-28" value={unitDraft.name} onChange={(e) => setUnitDraft({ ...unitDraft, name: e.target.value })} placeholder="New unit name" />
-                    <Input className="!w-20" type="number" step="0.01" value={unitDraft.scale} onChange={(e) => setUnitDraft({ ...unitDraft, scale: Number(e.target.value) })} title="Base units per unit" />
-                    <Input className="!w-28" type="number" step="0.01" min={0} disabled={unitDraft.isBase}
+                    <Input className="!w-24" value={unitDraft.name} onChange={(e) => setUnitDraft({ ...unitDraft, name: e.target.value })} placeholder="New unit name" />
+                    <Input className="!w-16" type="number" step="0.01" value={unitDraft.scale} onChange={(e) => setUnitDraft({ ...unitDraft, scale: Number(e.target.value) })} title="Base units per unit" />
+                    <Input className="!w-24" type="number" step="0.01" min={0} disabled={unitDraft.isBase}
                       value={unitDraft.price}
                       placeholder={unitDraft.isBase ? "Base price" : `Auto ${((Number(unitDraft.scale) || 1) * form.sellingPrice).toFixed(2)}`}
                       onChange={(e) => setUnitDraft({ ...unitDraft, price: e.target.value })} title="Selling price for this unit" />
+                    <Input className="!w-36" value={unitDraft.barcode} onChange={(e) => setUnitDraft({ ...unitDraft, barcode: e.target.value })} placeholder="Barcode (optional)" title="Barcode for this selling unit" />
                     <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitDraft.isBase} onChange={(e) => setUnitDraft({ ...unitDraft, isBase: e.target.checked, ...(e.target.checked ? { price: "" } : {}) })} /> base</label>
                     <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitDraft.isDefault} onChange={(e) => setUnitDraft({ ...unitDraft, isDefault: e.target.checked })} /> POS default</label>
                     <Button size="xs" onClick={addUnit}>Add unit</Button>
@@ -976,6 +1110,9 @@ body{font-family:'Courier New',monospace;padding:20px}
                 onClick={() => {
                   setShowForm(false);
                   setEditing(null);
+                  setProductUnits([]);
+                  setUnitDraft(emptyUnitDraft());
+                  setUnitEditId(null);
                 }}
               >
                 Cancel
@@ -1057,7 +1194,12 @@ body{font-family:'Courier New',monospace;padding:20px}
                   <Td className="font-medium">{p.name}</Td>
                   <Td className="text-slate-500">{p.sku || "-"}</Td>
                   <Td className="text-slate-500 font-mono text-xs">{p.barcode || "-"}</Td>
-                  <Td><Badge variant="neutral" className="capitalize">{((p as any).type || "standard").replace("_", " ")}</Badge></Td>
+                  <Td>
+                    <Badge variant="neutral" className="capitalize">
+                      {((p as any).type || "standard").replace("_", " ")}
+                      {p.isWeighted ? " · weighted" : ""}
+                    </Badge>
+                  </Td>
                   <Td className="text-slate-500 text-sm">{(p as any).brand?.name || "-"}</Td>
                   <Td className="text-slate-500 text-sm">{(p as any).unit?.name || "-"}</Td>
                   <Td className="text-slate-500">{p.category?.name || "-"}</Td>
@@ -1070,7 +1212,7 @@ body{font-family:'Courier New',monospace;padding:20px}
                   </Td>
                   <Td>
                     <Badge variant={!p.trackStock ? "neutral" : p.stock > 10 ? "success" : "danger"}>
-                      {p.trackStock ? p.stock : "N/A"}
+                      {p.trackStock ? (Number.isInteger(Number(p.stock)) ? p.stock : Number(p.stock).toFixed(3).replace(/\.?0+$/, "")) : "N/A"}
                     </Badge>
                   </Td>
                   <Td className="space-x-3 whitespace-nowrap">

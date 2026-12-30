@@ -70,6 +70,7 @@ export interface Product {
   isFavorite?: boolean;
   isPopular?: boolean;
   isTaxable?: boolean;
+  isWeighted?: boolean;
   tax?: number;
   taxGroup?: { rate: number };
   modifierGroups?: ModifierGroup[];
@@ -77,6 +78,7 @@ export interface Product {
   units?: ProductUnit[];
   stock?: number;
   trackStock?: boolean;
+  unit?: { id?: string; name?: string } | null;
 }
 
 export interface ProductUnit {
@@ -85,6 +87,8 @@ export interface ProductUnit {
   scale: number;
   /** Optional selling price for this unit; null/undefined = scale × base selling price. */
   price?: number | null;
+  /** Optional unit-specific barcode (e.g. the barcode on a case or box). */
+  barcode?: string | null;
   isBase: boolean;
   isDefault: boolean;
 }
@@ -108,6 +112,10 @@ export interface CartItem {
   /** Selling unit selected (e.g. "case"); base unit leaves these undefined. */
   unitName?: string;
   unitScale?: number;
+  /** True for products sold by weight/volume — quantity can be decimal. */
+  allowDecimal?: boolean;
+  /** Label shown next to the quantity (e.g. "kg", "g", "case"). */
+  unitLabel?: string;
   note?: string;
   course?: string;
   seatNumber?: string;
@@ -199,7 +207,7 @@ export function usePOS() {
     let cancelled = false;
 
     Promise.all([
-      api.get<Product[]>("/products").catch(() => localDB.getProducts()),
+      api.get<Product[]>("/products/pos").catch(() => localDB.getProducts()),
       api.get<ModifierGroup[]>("/modifiers/groups").catch(() => localDB.getModifierGroups()),
       api.get<Customer[]>("/customers").catch(() => localDB.getCustomers()),
       api.get<Waiter[]>("/waiters").catch(() => []),
@@ -217,11 +225,23 @@ export function usePOS() {
         });
         if (Array.isArray(productsData) && productsData.length > 0) {
           const groups = Array.isArray(modifierGroups) ? modifierGroups : [];
+          // Index modifier groups by product once instead of scanning the
+          // groups array for every product (matters with large catalogs).
+          const groupsByProduct = new Map<string, ModifierGroup[]>();
+          for (const g of groups) {
+            if (!g.productId) continue;
+            const list = groupsByProduct.get(g.productId);
+            if (list) list.push(g);
+            else groupsByProduct.set(g.productId, [g]);
+          }
           setProducts(
-            productsData.map((p) => ({
-              ...p,
-              modifierGroups: groups.filter((g: any) => g.productId === p.id),
-            }))
+            productsData
+              // Raw materials are ingredients only — they are not sold at POS.
+              .filter((p) => p.type !== "raw_material")
+              .map((p) => {
+                const productGroups = groupsByProduct.get(p.id);
+                return productGroups ? { ...p, modifierGroups: productGroups } : p;
+              })
           );
         }
         if (Array.isArray(customersData) && customersData.length > 0) {
@@ -315,6 +335,8 @@ export function usePOS() {
           modifiers: selectedMods,
           totalPrice,
           taxRate,
+          allowDecimal: !!product.isWeighted,
+          unitLabel: product.unit?.name || undefined,
         },
       ];
     });
@@ -328,13 +350,18 @@ export function usePOS() {
     const unitName = isExtraUnit ? unit!.name : undefined;
     const unitScale = isExtraUnit ? Number(unit!.scale) || 1 : undefined;
     const displayName = unitName ? `${product.name} (${unitName})` : product.name;
+    const allowDecimal = !!product.isWeighted && !isExtraUnit;
+    const unitLabel = isExtraUnit ? unit!.name : (product.unit?.name || undefined);
     setCart((prev) => {
       const existing = prev.find(
         (c) => c.productId === product.id && (c.unitName || undefined) === unitName && c.modifiers.length === 0
       );
       if (existing) {
+        const qty = Math.round((existing.qty + 1) * 1000) / 1000;
         return prev.map((c) =>
-          c === existing ? { ...c, qty: c.qty + 1, totalPrice: c.totalPrice + price } : c
+          c === existing
+            ? { ...c, qty, totalPrice: Math.round((c.basePrice + c.modifiers.reduce((s, m) => s + m.price, 0)) * qty * 100) / 100 }
+            : c
         );
       }
       return [
@@ -349,6 +376,8 @@ export function usePOS() {
           taxRate,
           unitName,
           unitScale,
+          allowDecimal,
+          unitLabel,
         },
       ];
     });
@@ -408,6 +437,8 @@ export function usePOS() {
           modifiers: selectedMods,
           totalPrice,
           taxRate,
+          allowDecimal: !!product.isWeighted,
+          unitLabel: product.unit?.name || undefined,
         },
       ];
     });
@@ -416,17 +447,30 @@ export function usePOS() {
   const updateQty = useCallback((index: number, delta: number) => {
     setCart((prev) =>
       prev
-        .map((c, i) =>
-          i === index
-            ? {
-                ...c,
-                qty: Math.max(0, c.qty + delta),
-                totalPrice:
-                  (c.basePrice + c.modifiers.reduce((s, m) => s + m.price, 0)) *
-                  Math.max(0, c.qty + delta),
-              }
-            : c
-        )
+        .map((c, i) => {
+          if (i !== index) return c;
+          let qty = c.qty + delta;
+          qty = c.allowDecimal ? Math.round(qty * 1000) / 1000 : Math.round(qty);
+          qty = Math.max(0, qty);
+          const unitPrice = c.basePrice + c.modifiers.reduce((s, m) => s + m.price, 0);
+          return { ...c, qty, totalPrice: Math.round(unitPrice * qty * 100) / 100 };
+        })
+        .filter((c) => c.qty > 0)
+    );
+  }, []);
+
+  /** Directly set a cart line quantity (manual entry for weight/loose items). */
+  const setQty = useCallback((index: number, value: number) => {
+    setCart((prev) =>
+      prev
+        .map((c, i) => {
+          if (i !== index) return c;
+          if (!Number.isFinite(value)) return c;
+          let qty = c.allowDecimal ? Math.round(value * 1000) / 1000 : Math.round(value);
+          qty = Math.max(0, qty);
+          const unitPrice = c.basePrice + c.modifiers.reduce((s, m) => s + m.price, 0);
+          return { ...c, qty, totalPrice: Math.round(unitPrice * qty * 100) / 100 };
+        })
         .filter((c) => c.qty > 0)
     );
   }, []);
@@ -472,6 +516,8 @@ export function usePOS() {
           modifiers: [],
           totalPrice: price,
           taxRate,
+          allowDecimal: !!product.isWeighted,
+          unitLabel: product.unit?.name || undefined,
         },
       ];
     });
@@ -644,18 +690,22 @@ export function usePOS() {
       setShowSplit(false);
       setSaleLoading(true);
       try {
-        // Pre-compute exact quantities per item per split to avoid over-decrement
-        const splitCount = splits.length;
+        // Pre-compute exact quantities per item per split to avoid over-decrement.
+        // Integer products are distributed as whole units; weighted/decimal
+        // products are distributed to 3 decimal places so the sum matches exactly.
         const itemQuantities = cart.map((c) => {
-          const qty = c.qty;
-          const dist = splits.map((s) =>
-            Math.floor(qty * (s.amount / grandTotal))
-          );
+          if (c.allowDecimal) {
+            const dist = splits.map((s) => Math.round(c.qty * (s.amount / grandTotal) * 1000) / 1000);
+            const sum = dist.reduce((a, b) => a + b, 0);
+            const diff = Math.round((c.qty - sum) * 1000) / 1000;
+            if (dist.length > 0) dist[dist.length - 1] = Math.round((dist[dist.length - 1] + diff) * 1000) / 1000;
+            return dist;
+          }
+          const qty = Math.max(0, Math.round(c.qty));
+          const dist = splits.map((s) => Math.floor(qty * (s.amount / grandTotal)));
           const distributed = dist.reduce((a, b) => a + b, 0);
           const remainder = qty - distributed;
-          const fractions = splits.map(
-            (s) => (qty * (s.amount / grandTotal)) % 1
-          );
+          const fractions = splits.map((s) => (qty * (s.amount / grandTotal)) % 1);
           for (let r = 0; r < remainder; r++) {
             const maxIdx = fractions.indexOf(Math.max(...fractions));
             dist[maxIdx]++;
@@ -668,17 +718,19 @@ export function usePOS() {
           const split = splits[s];
           const ratio = split.amount / grandTotal;
           const body: Record<string, any> = {
-            items: cart.map((c, i) => ({
-              productId: c.productId,
-              productName: c.name,
-              quantity: itemQuantities[i][s],
-              unitPrice: c.basePrice,
-              totalPrice: c.totalPrice * ratio,
-              modifiers: c.modifiers.map((m) => m.name).join(", "),
-              note: c.note,
-              unitName: c.unitName,
-              unitScale: c.unitScale,
-            })),
+            items: cart
+              .map((c, i) => ({
+                productId: c.productId,
+                productName: c.name,
+                quantity: itemQuantities[i][s],
+                unitPrice: c.basePrice,
+                totalPrice: Math.round(c.totalPrice * ratio * 100) / 100,
+                modifiers: c.modifiers.map((m) => m.name).join(", "),
+                note: c.note,
+                unitName: c.unitName,
+                unitScale: c.unitScale,
+              }))
+              .filter((item) => item.quantity > 0),
             subtotal: subtotal * ratio,
             discount: discount * ratio,
             tax: totalTax * ratio,
@@ -844,6 +896,7 @@ export function usePOS() {
     quickAdd,
     quickAddWithModifier,
     updateQty,
+    setQty,
     setItemNote,
     setItemCourse,
     setItemSeat,

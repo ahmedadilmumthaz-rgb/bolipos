@@ -77,6 +77,9 @@ export default function Header({
             title={wsConnected ? "Connected" : "Disconnected"}
           />
         </div>
+        <div className="flex md:hidden items-center gap-1">
+          <NotificationBell />
+        </div>
       </div>
     </header>
   );
