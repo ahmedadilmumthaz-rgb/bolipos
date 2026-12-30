@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BarChart3, ClipboardList, CreditCard, HeartPulse, KeyRound, NotebookPen, Package, Store, Wand2 } from "lucide-react";
+import { BarChart3, ClipboardList, CreditCard, HeartPulse, Inbox, KeyRound, NotebookPen, Package, Store, Wand2 } from "lucide-react";
 
 import { usePathname, useRouter } from "next/navigation";
 import {useAuth} from "@/store/auth";
@@ -13,6 +13,7 @@ import Link from "next/link";
 const navItems = [
   { label: "Dashboard", icon: <BarChart3 className="w-5 h-5" />, href: "/admin" },
   { label: "Tenants", icon: <Store className="w-5 h-5" />, href: "/admin/tenants" },
+  { label: "Catalog Requests", icon: <Inbox className="w-5 h-5" />, href: "/admin/catalog-submissions" },
   { label: "Master Catalog", icon: <Package className="w-5 h-5" />, href: "/admin/master-catalog" },
   { label: "Plans", icon: <ClipboardList className="w-5 h-5" />, href: "/admin/plans" },
   { label: "Subscriptions", icon: <CreditCard className="w-5 h-5" />, href: "/admin/subscriptions" },
@@ -31,6 +32,7 @@ export default function AdminLayout({children}: { children: React.ReactNode }) {
   const [showPassword, setShowPassword] = useState(false);
   const [pw, setPw] = useState({ current: "", next: "", confirm: "" });
   const [pwSaving, setPwSaving] = useState(false);
+  const [pendingCatalog, setPendingCatalog] = useState(0);
 
   useEffect(() => {
     const token = localStorage.getItem("token");
@@ -43,6 +45,24 @@ export default function AdminLayout({children}: { children: React.ReactNode }) {
     }
     setAuthed(true);
   }, []);
+
+  useEffect(() => {
+    if (!authed) return;
+    let active = true;
+    const loadCount = () => {
+      api.get<{ count: number }>("/platform/master-products/submissions/pending-count")
+        .then((r) => { if (active) setPendingCatalog(Number(r?.count) || 0); })
+        .catch(() => {});
+    };
+    loadCount();
+    const timer = setInterval(loadCount, 60000);
+    window.addEventListener("catalog-submissions:updated", loadCount);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener("catalog-submissions:updated", loadCount);
+    };
+  }, [authed]);
 
   const changePassword = async () => {
     if (!pw.current || !pw.next) { toast("Fill in all password fields", "error"); return; }
@@ -78,7 +98,12 @@ export default function AdminLayout({children}: { children: React.ReactNode }) {
                   isActive ? "bg-sales/20 text-sales" : "text-slate-400 hover:text-white hover:bg-white/5"
                 }`}>
                 <span>{item.icon}</span>
-                {item.label}
+                <span className="flex-1">{item.label}</span>
+                {item.href === "/admin/catalog-submissions" && pendingCatalog > 0 && (
+                  <span className="min-w-5 h-5 px-1.5 rounded-full bg-amber-500 text-white text-[11px] font-bold flex items-center justify-center">
+                    {pendingCatalog > 99 ? "99+" : pendingCatalog}
+                  </span>
+                )}
               </Link>
             );
           })}

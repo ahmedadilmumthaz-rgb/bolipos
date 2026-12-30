@@ -1,11 +1,11 @@
 ﻿import {
   Controller, Get, Post, Put, Delete, Param, Body, Query, UseGuards, NotFoundException,
-  BadRequestException, Res, UploadedFile, UseInterceptors,
+  BadRequestException, Res, UploadedFile, UseInterceptors, Req,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { AuthGuard } from "@nestjs/passport";
 import { Response } from "express";
-import { Permissions, RolesGuard } from "../../common/roles.guard";
+import { Permissions } from "../../common/roles.guard";
 import { PERMISSIONS } from "../../common/permissions";
 import { PrismaService } from "../../common/prisma.service";
 import { parseCsvLine, toCsv } from "../../common/csv.util";
@@ -14,42 +14,25 @@ import { CreateMasterProductDto, UpdateMasterProductDto } from "./dto/update-ten
 
 const MASTER_PRODUCT_TYPES = ["standard", "variant", "serialized", "kit", "service", "raw_material", "digital"];
 
-const EXPORT_HEADERS = [
-  "Barcode", "Name", "SKU", "Brand", "Category", "Unit", "Type", "Description", "ImageURL",
-  "TaxRate", "SellingPrice", "CostPrice", "Taxable", "TrackStock",
-  "ReorderLevel", "TargetStock", "MinimumOrderQty", "OrderMultiple", "Tags", "FallbackColor",
-];
+// The Master Catalog is a descriptive reference catalogue only — prices, tax
+// and stock are configured per tenant and deliberately NOT stored here.
+const EXPORT_HEADERS = ["Barcode", "Name", "Brand", "Category", "Unit", "Type", "Description", "ImageURL", "Tags"];
 
 interface MasterImportRow {
   row: number;
   barcode: string;
   name: string;
-  sku?: string;
   brand?: string;
   category?: string;
   unit?: string;
   type?: string;
   description?: string;
   imageUrl?: string;
-  taxRate?: number;
-  sellingPrice?: number;
-  costPrice?: number;
-  isTaxable?: boolean;
-  trackStock?: boolean;
-  reorderLevel?: number;
-  targetStock?: number;
-  minimumOrderQty?: number;
-  orderMultiple?: number;
   tags?: string;
-  fallbackColor?: string;
-}
-
-function round2(n: number) {
-  return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
 @Controller("platform/master-products")
-@UseGuards(AuthGuard("jwt"), RolesGuard)
+@UseGuards(AuthGuard("jwt"))
 export class MasterCatalogController {
   constructor(private prisma: PrismaService) {}
 
@@ -60,14 +43,11 @@ export class MasterCatalogController {
       const or: any[] = [
         { name: { contains: term, mode: "insensitive" } },
         { barcode: { contains: term, mode: "insensitive" } },
-        { sku: { contains: term, mode: "insensitive" } },
         { brand: { contains: term, mode: "insensitive" } },
         { category: { contains: term, mode: "insensitive" } },
         { unit: { contains: term, mode: "insensitive" } },
         { tags: { contains: term, mode: "insensitive" } },
       ];
-      // Barcode scans may include leading zeros the stored barcode doesn't have
-      // (or vice versa) â€” also match the zero-stripped code.
       const stripped = term.replace(/^0+/, "");
       if (stripped && stripped !== term) {
         or.push({ barcode: { contains: stripped, mode: "insensitive" } });
@@ -98,9 +78,7 @@ export class MasterCatalogController {
   async export(@Res({ passthrough: true }) res: Response, @Query("search") search?: string) {
     const items = await this.prisma.masterProduct.findMany({ where: this.buildWhere(search), orderBy: { name: "asc" } });
     const rows = items.map((p) => [
-      p.barcode, p.name, p.sku, p.brand, p.category, p.unit, p.type || "standard", p.description, p.imageUrl,
-      p.taxRate, p.sellingPrice, p.costPrice, p.isTaxable, p.trackStock,
-      p.reorderLevel, p.targetStock, p.minimumOrderQty, p.orderMultiple, p.tags, p.fallbackColor,
+      p.barcode, p.name, p.brand, p.category, p.unit, p.type || "standard", p.description, p.imageUrl, p.tags,
     ]);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
     res.setHeader("Content-Disposition", 'attachment; filename="master-catalog-export.csv"');
@@ -114,6 +92,92 @@ export class MasterCatalogController {
     return rows.map((r) => r.id);
   }
 
+  // ── Tenant product submissions awaiting review ──────────
+
+  @Get("submissions/pending-count")
+  @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
+  async pendingCount() {
+    const count = await this.prisma.masterProductSubmission.count({ where: { status: "pending" } });
+    return { count };
+  }
+
+  @Get("submissions")
+  @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
+  async submissions(@Query("status") status?: string) {
+    const where: any = {};
+    if (status) where.status = status;
+    const [data, total] = await Promise.all([
+      this.prisma.masterProductSubmission.findMany({
+        where,
+        orderBy: { createdAt: "desc" },
+        take: 200,
+        // Deliberately excludes tenantId — tenant identity is not exposed to the catalogue.
+        select: {
+          id: true, barcode: true, name: true, brand: true, category: true, unit: true,
+          type: true, imageUrl: true, description: true, tags: true, status: true,
+          masterProductId: true, reviewedAt: true, createdAt: true,
+        },
+      }),
+      this.prisma.masterProductSubmission.count({ where }),
+    ]);
+    return { data, total };
+  }
+
+  @Post("submissions/:id/approve")
+  @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
+  async approveSubmission(@Param("id") id: string, @Body() body: Partial<CreateMasterProductDto>, @Req() req: any) {
+    const submission = await this.prisma.masterProductSubmission.findUnique({ where: { id } });
+    if (!submission) throw new NotFoundException("Submission not found");
+    if (submission.status !== "pending") throw new BadRequestException("This submission has already been reviewed");
+
+    const pick = (key: keyof CreateMasterProductDto): string | null => {
+      const raw = (body as any)?.[key] !== undefined ? (body as any)[key] : (submission as any)[key];
+      if (raw === null || raw === undefined) return null;
+      const v = String(raw).trim();
+      return v || null;
+    };
+    const barcode = trimBarcode((body as any)?.barcode ?? submission.barcode);
+    const name = pick("name");
+    if (!barcode) throw new BadRequestException("Barcode is required");
+    if (!name) throw new BadRequestException("Name is required");
+
+    const duplicate = await this.findLooseMasterProduct(barcode);
+    if (duplicate) throw new BadRequestException(`Barcode "${barcode}" already exists in the master catalog ("${duplicate.name}")`);
+
+    const typeRaw = pick("type") || "standard";
+    const masterProduct = await this.prisma.masterProduct.create({
+      data: {
+        barcode,
+        name,
+        brand: pick("brand"),
+        category: pick("category"),
+        unit: pick("unit"),
+        type: MASTER_PRODUCT_TYPES.includes(typeRaw) ? typeRaw : "standard",
+        description: pick("description"),
+        imageUrl: pick("imageUrl"),
+        tags: pick("tags"),
+      },
+    });
+    const updated = await this.prisma.masterProductSubmission.update({
+      where: { id },
+      data: { status: "approved", masterProductId: masterProduct.id, reviewedBy: req.user?.id, reviewedAt: new Date() },
+    });
+    return { masterProduct, submission: { id: updated.id, status: updated.status, masterProductId: updated.masterProductId } };
+  }
+
+  @Post("submissions/:id/reject")
+  @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
+  async rejectSubmission(@Param("id") id: string, @Req() req: any) {
+    const submission = await this.prisma.masterProductSubmission.findUnique({ where: { id } });
+    if (!submission) throw new NotFoundException("Submission not found");
+    if (submission.status !== "pending") throw new BadRequestException("This submission has already been reviewed");
+    const updated = await this.prisma.masterProductSubmission.update({
+      where: { id },
+      data: { status: "rejected", reviewedBy: req.user?.id, reviewedAt: new Date() },
+    });
+    return { id: updated.id, status: updated.status };
+  }
+
   @Get(":id")
   @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
   async findOne(@Param("id") id: string) {
@@ -121,6 +185,8 @@ export class MasterCatalogController {
     if (!product) throw new NotFoundException("Product not found");
     return product;
   }
+
+  // ── CRUD ────────────────────────────────────────────────
 
   /** Find a master product by barcode ignoring leading-zero padding. */
   private async findLooseMasterProduct(barcode: string) {
@@ -136,14 +202,31 @@ export class MasterCatalogController {
     return candidates.find((p) => barcodesEquivalent(p.barcode, code)) || null;
   }
 
+  private cleanMasterData(body: any) {
+    const data: any = {};
+    for (const key of ["brand", "category", "unit", "description", "imageUrl", "tags"] as const) {
+      if (body[key] !== undefined) {
+        const v = body[key] === null ? "" : String(body[key]).trim();
+        data[key] = v || null;
+      }
+    }
+    if (body.type !== undefined) {
+      data.type = MASTER_PRODUCT_TYPES.includes(body.type) ? body.type : "standard";
+    }
+    return data;
+  }
+
   @Post()
   @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
   async create(@Body() body: CreateMasterProductDto) {
     const barcode = trimBarcode(body.barcode);
     if (!barcode) throw new BadRequestException("Barcode is required");
+    if (!body.name?.trim()) throw new BadRequestException("Name is required");
     const existing = await this.findLooseMasterProduct(barcode);
     if (existing) throw new BadRequestException(`Barcode "${barcode}" already exists in the master catalog ("${existing.name}")`);
-    return this.prisma.masterProduct.create({ data: { ...body, barcode } });
+    return this.prisma.masterProduct.create({
+      data: { ...this.cleanMasterData(body), barcode, name: body.name.trim(), type: body.type && MASTER_PRODUCT_TYPES.includes(body.type) ? body.type : "standard" },
+    });
   }
 
   @Put(":id")
@@ -153,13 +236,16 @@ export class MasterCatalogController {
     if (!existing) throw new NotFoundException("Product not found");
     const barcode = body.barcode !== undefined ? trimBarcode(body.barcode) : "";
     if (barcode && barcode !== existing.barcode) {
+      if (!barcode) throw new BadRequestException("Barcode is required");
       const duplicate = await this.findLooseMasterProduct(barcode);
       if (duplicate && duplicate.id !== id) {
         throw new BadRequestException(`Barcode "${barcode}" already exists in the master catalog ("${duplicate.name}")`);
       }
     }
-    const data: any = { ...body };
-    if (body.barcode !== undefined) data.barcode = barcode;
+    if (body.name !== undefined && !body.name?.trim()) throw new BadRequestException("Name is required");
+    const data: any = { ...this.cleanMasterData(body) };
+    if (barcode) data.barcode = barcode;
+    if (body.name !== undefined) data.name = body.name.trim();
     return this.prisma.masterProduct.update({ where: { id }, data });
   }
 
@@ -171,7 +257,7 @@ export class MasterCatalogController {
     return this.prisma.masterProduct.delete({ where: { id } });
   }
 
-  // â”€â”€ Bulk operations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Bulk operations ─────────────────────────────────────
 
   @Post("bulk-delete")
   @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
@@ -189,57 +275,22 @@ export class MasterCatalogController {
   @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
   async bulkUpdate(@Body() body: {
     ids: string[];
-    fields: {
-      brand?: string | null; category?: string | null; unit?: string | null; type?: string;
-      taxRate?: number | null; sellingPrice?: number | null; costPrice?: number | null;
-      sellingPriceAdjustPercent?: number; costPriceAdjustPercent?: number;
-      isTaxable?: boolean; trackStock?: boolean;
-      reorderLevel?: number | null; targetStock?: number | null;
-      minimumOrderQty?: number | null; orderMultiple?: number | null;
-      tags?: string | null; fallbackColor?: string | null;
-    };
+    fields: { brand?: string | null; category?: string | null; unit?: string | null; type?: string; tags?: string | null };
   }) {
     const ids = [...new Set((Array.isArray(body?.ids) ? body.ids : []).filter((id) => typeof id === "string" && id))];
     const fields = body?.fields || {};
     if (ids.length === 0) return { count: 0 };
-
-    const items = await this.prisma.masterProduct.findMany({ where: { id: { in: ids } } });
-    const common: any = {};
-    for (const key of ["brand", "category", "unit", "tags", "fallbackColor"] as const) {
-      if (fields[key] !== undefined) common[key] = fields[key] === null ? null : (String(fields[key]).trim() || null);
+    const data: any = {};
+    for (const key of ["brand", "category", "unit", "tags"] as const) {
+      if (fields[key] !== undefined) data[key] = fields[key] === null ? null : (String(fields[key]).trim() || null);
     }
-    if (fields.type !== undefined) {
-      common.type = MASTER_PRODUCT_TYPES.includes(fields.type) ? fields.type : "standard";
-    }
-    if (fields.isTaxable !== undefined) common.isTaxable = !!fields.isTaxable;
-    if (fields.trackStock !== undefined) common.trackStock = !!fields.trackStock;
-    for (const key of ["taxRate", "reorderLevel", "targetStock", "minimumOrderQty", "orderMultiple"] as const) {
-      if (fields[key] !== undefined) common[key] = fields[key] === null ? null : Number(fields[key]);
-    }
-    if (fields.sellingPrice !== undefined && fields.sellingPriceAdjustPercent === undefined) {
-      common.sellingPrice = fields.sellingPrice === null ? null : Number(fields.sellingPrice);
-    }
-    if (fields.costPrice !== undefined && fields.costPriceAdjustPercent === undefined) {
-      common.costPrice = fields.costPrice === null ? null : Number(fields.costPrice);
-    }
-
-    let count = 0;
-    for (const item of items) {
-      const data: any = { ...common };
-      if (fields.sellingPriceAdjustPercent !== undefined && fields.sellingPrice === undefined) {
-        if (item.sellingPrice != null) data.sellingPrice = round2(item.sellingPrice * (1 + Number(fields.sellingPriceAdjustPercent) / 100));
-      }
-      if (fields.costPriceAdjustPercent !== undefined && fields.costPrice === undefined) {
-        if (item.costPrice != null) data.costPrice = round2(item.costPrice * (1 + Number(fields.costPriceAdjustPercent) / 100));
-      }
-      if (Object.keys(data).length === 0) continue;
-      await this.prisma.masterProduct.update({ where: { id: item.id }, data });
-      count++;
-    }
-    return { count };
+    if (fields.type !== undefined) data.type = MASTER_PRODUCT_TYPES.includes(fields.type) ? fields.type : "standard";
+    if (Object.keys(data).length === 0) return { count: 0 };
+    const result = await this.prisma.masterProduct.updateMany({ where: { id: { in: ids } }, data });
+    return { count: result.count };
   }
 
-  // â”€â”€ CSV import (preview + merge/skip duplicate barcodes) â”€
+  // ── CSV import (preview + merge/skip duplicate barcodes) ─
 
   @Post("import")
   @Permissions(PERMISSIONS.CAN_MANAGE_PLATFORM)
@@ -261,20 +312,6 @@ export class MasterCatalogController {
 
     const errors: { row: number; message: string }[] = [];
     const rows: MasterImportRow[] = [];
-    const num = (raw: string, label: string, row: number, integer = false): number | undefined => {
-      if (raw === "") return undefined;
-      const val = integer ? parseInt(raw, 10) : parseFloat(raw);
-      if (!Number.isFinite(val)) { errors.push({ row, message: `Invalid ${label}: "${raw}"` }); return undefined; }
-      return val;
-    };
-    const bool = (raw: string): boolean | undefined => {
-      if (raw === "") return undefined;
-      const v = raw.toLowerCase();
-      if (["true", "yes", "1", "y"].includes(v)) return true;
-      if (["false", "no", "0", "n"].includes(v)) return false;
-      return undefined;
-    };
-
     for (let i = 1; i < lines.length; i++) {
       const cols = parseCsvLine(lines[i]).map((c) => c.trim());
       const get = (name: string) => { const k = idx(name); return k >= 0 ? (cols[k] ?? "") : ""; };
@@ -284,32 +321,19 @@ export class MasterCatalogController {
       if (!barcode) { errors.push({ row: rowNo, message: "Barcode is required" }); continue; }
       if (!name) { errors.push({ row: rowNo, message: "Name is required" }); continue; }
       const typeRaw = get("type").toLowerCase();
-      const row: MasterImportRow = {
+      rows.push({
         row: rowNo, barcode, name,
-        sku: get("sku") || undefined,
         brand: get("brand") || undefined,
         category: get("category") || undefined,
         unit: get("unit") || undefined,
         type: typeRaw && MASTER_PRODUCT_TYPES.includes(typeRaw) ? typeRaw : undefined,
         description: get("description") || undefined,
         imageUrl: get("imageurl") || undefined,
-        taxRate: num(get("taxrate"), "TaxRate", rowNo),
-        sellingPrice: num(get("sellingprice"), "SellingPrice", rowNo),
-        costPrice: num(get("costprice"), "CostPrice", rowNo),
-        isTaxable: bool(get("taxable")),
-        trackStock: bool(get("trackstock")),
-        reorderLevel: num(get("reorderlevel"), "ReorderLevel", rowNo, true),
-        targetStock: num(get("targetstock"), "TargetStock", rowNo, true),
-        minimumOrderQty: num(get("minimumorderqty"), "MinimumOrderQty", rowNo, true),
-        orderMultiple: num(get("ordermultiple"), "OrderMultiple", rowNo, true),
         tags: get("tags") || undefined,
-        fallbackColor: get("fallbackcolor") || undefined,
-      };
-      rows.push(row);
+      });
     }
 
     const action = duplicateAction === "merge" || duplicateAction === "skip" ? duplicateAction : undefined;
-    // Duplicate detection ignores leading-zero padding so scanner-ready barcodes merge correctly.
     const existing = await this.prisma.masterProduct.findMany({ select: { id: true, name: true, barcode: true } });
     const existingByBarcode = new Map<string, { id: string; name: string }>();
     for (const p of existing) existingByBarcode.set(canonicalBarcode(p.barcode), { id: p.id, name: p.name });
@@ -336,14 +360,9 @@ export class MasterCatalogController {
     const report = { preview: false, total: lines.length - 1, created: 0, updated: 0, skipped: 0, duplicates, errors };
     const fieldData = (row: MasterImportRow) => {
       const data: any = { name: row.name };
-      for (const key of ["sku", "brand", "category", "unit", "type", "description", "imageUrl", "tags", "fallbackColor"] as const) {
+      for (const key of ["brand", "category", "unit", "type", "description", "imageUrl", "tags"] as const) {
         if (row[key] !== undefined) data[key] = row[key];
       }
-      for (const key of ["taxRate", "sellingPrice", "costPrice", "reorderLevel", "targetStock", "minimumOrderQty", "orderMultiple"] as const) {
-        if (row[key] !== undefined) data[key] = row[key];
-      }
-      if (row.isTaxable !== undefined) data.isTaxable = row.isTaxable;
-      if (row.trackStock !== undefined) data.trackStock = row.trackStock;
       return data;
     };
 
@@ -357,7 +376,9 @@ export class MasterCatalogController {
           report.updated++;
           continue;
         }
-        const created = await this.prisma.masterProduct.create({ data: { barcode: row.barcode, ...fieldData(row) } });
+        const created = await this.prisma.masterProduct.create({
+          data: { barcode: row.barcode, type: "standard", ...fieldData(row) },
+        });
         report.created++;
         existingByBarcode.set(key, { id: created.id, name: created.name });
       } catch (err: any) {

@@ -179,10 +179,85 @@ export class ProductsService {
     if (rest.barcode !== undefined) {
       rest.barcode = await this.assertBarcodeAvailable(tenantId, rest.barcode);
     }
-    return this.prisma.product.create({
+    const created = await this.prisma.product.create({
       data: { ...rest, tenantId },
       include: { category: true, brand: true, unit: true, taxGroup: true, variants: true, units: true },
     });
+    if (created.barcode) {
+      await this.recordCatalogSubmission(tenantId, created).catch((err) =>
+        console.error("Failed to record master catalog submission:", err)
+      );
+    }
+    return created;
+  }
+
+  /**
+   * New tenant products with a barcode that isn't already in the global
+   * catalogue are queued for platform-admin review. Prices, tax and stock are
+   * tenant-specific and are intentionally not sent to the master catalogue.
+   */
+  private async recordCatalogSubmission(tenantId: string, product: any) {
+    const code = this.normalizeBarcode(product.barcode);
+    if (!code) return;
+
+    // Skip if an equivalent barcode already exists in the Master Catalog.
+    const exact = await this.prisma.masterProduct.findUnique({ where: { barcode: code }, select: { id: true } });
+    if (exact) return;
+    const canonical = canonicalBarcode(code);
+    const suffix = canonical === "0" ? "" : canonical;
+    const candidates = await this.prisma.masterProduct.findMany({
+      where: suffix ? { barcode: { endsWith: suffix, mode: "insensitive" } } : {},
+      select: { barcode: true },
+    });
+    if (candidates.some((c) => barcodesEquivalent(c.barcode, code))) return;
+
+    const payload = {
+      barcode: code,
+      name: product.name,
+      brand: product.brand?.name || null,
+      category: product.category?.name || null,
+      unit: product.unit?.name || null,
+      type: product.type || "standard",
+      imageUrl: product.image || null,
+      description: product.description || null,
+      tags: product.tags || null,
+    };
+
+    // Deduplicate pending submissions by barcode (leading zeros ignored).
+    const pending = await this.prisma.masterProductSubmission.findMany({
+      where: { status: "pending" },
+      select: { id: true, barcode: true },
+    });
+    const existingPending = pending.find((s) => barcodesEquivalent(s.barcode, code));
+    if (existingPending) {
+      await this.prisma.masterProductSubmission.update({
+        where: { id: existingPending.id },
+        data: payload,
+      });
+      return;
+    }
+
+    const submission = await this.prisma.masterProductSubmission.create({
+      data: { ...payload, tenantId, productId: product.id },
+    });
+
+    // Notify platform admins (in-app notifications on their platform tenant).
+    const admins = await this.prisma.user.findMany({
+      where: { role: "platform_admin", isActive: true },
+      select: { tenantId: true },
+      distinct: ["tenantId"],
+    });
+    for (const admin of admins) {
+      await this.prisma.notification.create({
+        data: {
+          tenantId: admin.tenantId,
+          type: "catalog_submission",
+          title: "New product waiting for Master Catalog review",
+          message: `${submission.name}${submission.brand ? ` by ${submission.brand}` : ""} · barcode ${submission.barcode}`,
+          link: "/admin/catalog-submissions",
+        },
+      }).catch(() => {});
+    }
   }
 
   async update(id: string, tenantId: string, data: UpdateProductDto) {

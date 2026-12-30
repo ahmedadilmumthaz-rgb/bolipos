@@ -17,7 +17,6 @@ export class MasterProductsController {
       const or: any[] = [
         { name: { contains: term, mode: "insensitive" } },
         { barcode: { contains: term, mode: "insensitive" } },
-        { sku: { contains: term, mode: "insensitive" } },
         { brand: { contains: term, mode: "insensitive" } },
         { category: { contains: term, mode: "insensitive" } },
         { unit: { contains: term, mode: "insensitive" } },

@@ -17,9 +17,7 @@ export class SystemOperationsService implements OnModuleInit {
     try {
       await this.prisma.$queryRaw`SELECT 1`;
       const requiredColumns: [string, string][] = [
-        ["MasterProduct", "sku"], ["MasterProduct", "type"], ["MasterProduct", "unit"],
-        ["MasterProduct", "taxRate"], ["MasterProduct", "sellingPrice"], ["MasterProduct", "costPrice"],
-        ["MasterProduct", "trackStock"], ["MasterProduct", "isTaxable"],
+        ["MasterProduct", "type"], ["MasterProduct", "unit"], ["MasterProduct", "tags"],
         ["ProductUnit", "price"],
         ["SaleItem", "unitName"], ["SaleItem", "unitScale"],
       ];
@@ -28,12 +26,16 @@ export class SystemOperationsService implements OnModuleInit {
         FROM information_schema.columns
         WHERE table_schema = current_schema()
           AND (
-            (table_name = 'MasterProduct' AND column_name IN ('sku','type','unit','taxRate','sellingPrice','costPrice','trackStock','isTaxable'))
+            (table_name = 'MasterProduct' AND column_name IN ('type','unit','tags'))
             OR (table_name = 'ProductUnit' AND column_name = 'price')
             OR (table_name = 'SaleItem' AND column_name IN ('unitName','unitScale'))
           )`;
       const present = new Set(rows.map((r) => `${r.table_name}.${r.column_name}`));
       missingColumns = requiredColumns.filter(([t, c]) => !present.has(`${t}.${c}`)).map(([t, c]) => `${t}.${c}`);
+      const tables = await this.prisma.$queryRaw<{ table_name: string }[]>`
+        SELECT table_name FROM information_schema.tables
+        WHERE table_schema = current_schema() AND table_name = 'MasterProductSubmission'`;
+      if (!tables.some((t) => t.table_name === "MasterProductSubmission")) missingColumns.push("table MasterProductSubmission");
     } catch {
       db = "error";
     }

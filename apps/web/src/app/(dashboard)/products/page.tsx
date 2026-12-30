@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { Banknote, Bookmark, Camera, Check, Download, FileSpreadsheet, Folder, Package } from "lucide-react";
 
-import {api, cachedGet} from "@/lib/api";
+import {api, cachedGet, assetUrl} from "@/lib/api";
 import {useToast} from "@/components/Toast";
 import Pagination from "@/components/Pagination";
 import BarcodeScannerModal from "@/components/BarcodeScannerModal";
@@ -498,14 +498,13 @@ body{font-family:'Courier New',monospace;padding:20px}
         const matchedCategory = gp.category ? categories.find((c) => lower(c.name) === lower(gp.category)) : undefined;
         const matchedBrand = gp.brand ? brands.find((b) => lower(b.name) === lower(gp.brand)) : undefined;
         const matchedUnit = gp.unit ? units.find((u: any) => lower(u.name) === lower(gp.unit)) : undefined;
-        const matchedTaxGroup = gp.taxRate != null && Number(gp.taxRate) > 0
-          ? taxGroups.find((t) => Number(t.rate) === Number(gp.taxRate))
-          : undefined;
         const knownType = PRODUCT_TYPES.some((t) => t.key === gp.type) ? gp.type : undefined;
+        // The Master Catalog only carries descriptive fields. Prices, tax,
+        // stock and reorder settings remain tenant-specific and are left
+        // untouched for the user to enter/edit.
         setForm((prev) => ({
           ...prev,
           name: gp.name || prev.name,
-          sku: gp.sku || prev.sku,
           description: gp.description || prev.description,
           // Category / brand / unit: link to an existing tenant record when the
           // name matches; otherwise keep the name so the API creates it on save.
@@ -515,32 +514,20 @@ body{font-family:'Courier New',monospace;padding:20px}
           brandName: gp.brand && !matchedBrand ? gp.brand : "",
           unitId: gp.unit ? (matchedUnit?.id || "") : prev.unitId,
           unitName: gp.unit && !matchedUnit ? gp.unit : "",
-          taxGroupId: matchedTaxGroup ? matchedTaxGroup.id : (gp.taxRate != null ? "" : prev.taxGroupId),
-          tax: gp.taxRate != null && !matchedTaxGroup ? Number(gp.taxRate) : (matchedTaxGroup ? 0 : prev.tax),
           image: gp.imageUrl || prev.image,
           masterProductId: gp.id || prev.masterProductId,
           type: knownType || prev.type,
-          sellingPrice: gp.sellingPrice != null && gp.sellingPrice > 0 ? Number(gp.sellingPrice) : prev.sellingPrice,
-          costPrice: gp.costPrice != null && gp.costPrice > 0 ? Number(gp.costPrice) : prev.costPrice,
-          trackStock: typeof gp.trackStock === "boolean" ? gp.trackStock : prev.trackStock,
-          isTaxable: typeof gp.isTaxable === "boolean" ? gp.isTaxable : prev.isTaxable,
-          reorderLevel: gp.reorderLevel != null ? Number(gp.reorderLevel) : prev.reorderLevel,
-          targetStock: gp.targetStock != null ? Number(gp.targetStock) : prev.targetStock,
-          minimumOrderQty: gp.minimumOrderQty != null ? Number(gp.minimumOrderQty) : prev.minimumOrderQty,
-          orderMultiple: gp.orderMultiple != null ? Number(gp.orderMultiple) : prev.orderMultiple,
           tags: gp.tags || prev.tags,
-          fallbackColor: gp.fallbackColor || prev.fallbackColor,
         }));
         const details: string[] = [];
-        if (gp.sku) details.push("SKU");
-        if (gp.sellingPrice != null) details.push("Price");
-        if (gp.costPrice != null) details.push("Cost");
+        if (gp.brand) details.push("Brand");
+        if (gp.category) details.push("Category");
         if (gp.unit) details.push("Unit");
-        if (gp.taxRate != null) details.push("Tax");
         if (gp.type && gp.type !== "standard") details.push("Type");
-        if (gp.trackStock) details.push("Stock settings");
+        if (gp.imageUrl) details.push("Image");
+        if (gp.description) details.push("Description");
         if (gp.tags) details.push("Tags");
-        setBarcodeFound({ name: gp.name, brand: gp.brand, category: gp.category, imageUrl: gp.imageUrl, details });
+        setBarcodeFound({ name: gp.name, brand: gp.brand, category: gp.category, imageUrl: gp.imageUrl ? assetUrl(gp.imageUrl) : undefined, details });
       } else {
         toast("No global product found for this barcode", "error");
       }
@@ -968,7 +955,7 @@ body{font-family:'Courier New',monospace;padding:20px}
               <div className="md:col-span-2">
                 <Label>Product Image</Label>
                 <div className="flex items-center gap-3">
-                  {form.image && <img src={form.image.startsWith("data:") ? form.image : (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000") + form.image} alt="" className="w-16 h-16 rounded-lg object-cover border" />}
+                  {form.image && <img src={assetUrl(form.image)} alt="" className="w-16 h-16 rounded-lg object-cover border" />}
                   <input type="file" accept="image/*" onChange={(e) => {
                     const file = e.target.files?.[0]; if (!file) return;
                     if (editing) {

@@ -469,36 +469,54 @@ model ProductUnit {
 
 // ─── MasterProduct (shared catalog) ──────────────────────────
 model MasterProduct {
-  id              String   @id @default(cuid())
-  barcode         String   @unique
-  name            String
-  brand           String?
-  category        String?
-  imageUrl        String?
-  description     String?
-  // Detailed product fields used to pre-fill the tenant Add Product form
-  sku             String?
-  type            String   @default("standard")
-  unit            String?
-  taxRate         Float?
-  sellingPrice    Float?
-  costPrice       Float?
-  trackStock      Boolean  @default(false)
-  isTaxable       Boolean  @default(true)
-  reorderLevel    Int?
-  targetStock     Int?
-  minimumOrderQty Int?
-  orderMultiple   Int?
-  tags            String?
-  fallbackColor   String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id          String   @id @default(cuid())
+  barcode     String   @unique
+  name        String
+  brand       String?
+  category    String?
+  imageUrl    String?
+  description String?
+  // Descriptive catalogue fields used to pre-fill the tenant Add Product form.
+  // Prices, tax and stock are tenant-specific and deliberately NOT stored here.
+  type        String   @default("standard")
+  unit        String?
+  tags        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   overrides TenantProductOverride[]
   products  Product[]               @relation("MasterToTenantProduct")
 
   @@index([barcode])
   @@index([name])
+}
+
+/// Product details created by tenants that are not yet in the global catalogue.
+/// Platform admins review these before adding them to the Master Catalog.
+model MasterProductSubmission {
+  id              String    @id @default(cuid())
+  tenantId        String
+  productId       String?
+  barcode         String
+  name            String
+  brand           String?
+  category        String?
+  unit            String?
+  type            String    @default("standard")
+  imageUrl        String?
+  description     String?
+  tags            String?
+  status          String    @default("pending") // pending | approved | rejected
+  masterProductId String?
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([tenantId])
+  @@index([barcode])
+  @@index([status])
+  @@index([createdAt])
 }
 
 model TenantProductOverride {

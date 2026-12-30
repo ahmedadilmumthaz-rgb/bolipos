@@ -21,39 +21,19 @@ const PRODUCT_TYPES = [
   { key: "digital", label: "Digital/Voucher" },
 ];
 
-const COLOR_OPTIONS = ["#6366f1", "#22c55e", "#f97316", "#ef4444", "#8b5cf6", "#ec4899", "#06b6d4", "#eab308", "#14b8a6", "#f59e0b"];
-
 const STANDARD_UNITS = ["pcs", "g", "kg", "ml", "l", "oz", "lb", "cup", "tbsp", "tsp", "box", "pack", "bottle", "can", "glass", "plate", "dozen", "carton", "bag"];
-const TAX_RATE_PRESETS = [0, 5, 8, 10, 12, 15];
 
 interface MasterForm {
   barcode: string; name: string; brand: string; category: string; description: string; imageUrl: string;
-  sku: string; type: string; unit: string;
-  taxRate: string; sellingPrice: string; costPrice: string;
-  trackStock: boolean; isTaxable: boolean;
-  reorderLevel: string; targetStock: string; minimumOrderQty: string; orderMultiple: string;
-  tags: string; fallbackColor: string;
+  type: string; unit: string; tags: string;
 }
 
 const EMPTY_FORM: MasterForm = {
   barcode: "", name: "", brand: "", category: "", description: "", imageUrl: "",
-  sku: "", type: "standard", unit: "",
-  taxRate: "", sellingPrice: "", costPrice: "",
-  trackStock: false, isTaxable: true,
-  reorderLevel: "", targetStock: "", minimumOrderQty: "", orderMultiple: "",
-  tags: "", fallbackColor: "",
+  type: "standard", unit: "", tags: "",
 };
 
-const EMPTY_BULK = {
-  brand: "", category: "", unit: "", type: "", taxRate: "",
-  priceMode: "keep" as "keep" | "set" | "increase_pct" | "decrease_pct", priceValue: "",
-  costMode: "keep" as "keep" | "set" | "increase_pct" | "decrease_pct", costValue: "",
-  taxable: "keep" as "keep" | "true" | "false",
-  trackStock: "keep" as "keep" | "true" | "false",
-  tags: "", fallbackColor: "",
-};
-
-const numOrNull = (v: string) => (v === "" || v == null ? null : Number(v));
+const EMPTY_BULK = { brand: "", category: "", unit: "", type: "", tags: "" };
 
 interface DuplicateRow {
   row: number; barcode: string; name: string; existingName: string; reason: "exists" | "file"; duplicateOfRow?: number;
@@ -104,17 +84,8 @@ export default function AdminMasterCatalogPage() {
     setEditing(p);
     setForm({
       barcode: p.barcode || "", name: p.name || "", brand: p.brand || "", category: p.category || "",
-      description: p.description || "", imageUrl: p.imageUrl || "", sku: p.sku || "",
-      type: p.type || "standard", unit: p.unit || "",
-      taxRate: p.taxRate != null ? String(p.taxRate) : "",
-      sellingPrice: p.sellingPrice != null ? String(p.sellingPrice) : "",
-      costPrice: p.costPrice != null ? String(p.costPrice) : "",
-      trackStock: !!p.trackStock, isTaxable: p.isTaxable !== false,
-      reorderLevel: p.reorderLevel != null ? String(p.reorderLevel) : "",
-      targetStock: p.targetStock != null ? String(p.targetStock) : "",
-      minimumOrderQty: p.minimumOrderQty != null ? String(p.minimumOrderQty) : "",
-      orderMultiple: p.orderMultiple != null ? String(p.orderMultiple) : "",
-      tags: p.tags || "", fallbackColor: p.fallbackColor || "",
+      description: p.description || "", imageUrl: p.imageUrl || "", type: p.type || "standard",
+      unit: p.unit || "", tags: p.tags || "",
     });
     setShowForm(true);
   };
@@ -130,20 +101,9 @@ export default function AdminMasterCatalogPage() {
         category: form.category.trim() || null,
         description: form.description.trim() || null,
         imageUrl: form.imageUrl.trim() || null,
-        sku: form.sku.trim() || null,
         type: form.type || "standard",
         unit: form.unit.trim() || null,
-        taxRate: numOrNull(form.taxRate),
-        sellingPrice: numOrNull(form.sellingPrice),
-        costPrice: numOrNull(form.costPrice),
-        trackStock: form.trackStock,
-        isTaxable: form.isTaxable,
-        reorderLevel: numOrNull(form.reorderLevel),
-        targetStock: numOrNull(form.targetStock),
-        minimumOrderQty: numOrNull(form.minimumOrderQty),
-        orderMultiple: numOrNull(form.orderMultiple),
         tags: form.tags.trim() || null,
-        fallbackColor: form.fallbackColor || null,
       };
       if (editing) { await api.put(`/platform/master-products/${editing.id}`, payload); toast("Updated!", "success"); }
       else { await api.post("/platform/master-products", payload); toast("Created! Tenants can now find it in the Global Catalog.", "success"); }
@@ -192,19 +152,7 @@ export default function AdminMasterCatalogPage() {
     if (bulkForm.category.trim()) fields.category = bulkForm.category.trim();
     if (bulkForm.unit.trim()) fields.unit = bulkForm.unit.trim();
     if (bulkForm.type) fields.type = bulkForm.type;
-    if (bulkForm.taxRate !== "") fields.taxRate = Number(bulkForm.taxRate);
-    if (bulkForm.priceMode === "set" && bulkForm.priceValue !== "") fields.sellingPrice = Number(bulkForm.priceValue);
-    if ((bulkForm.priceMode === "increase_pct" || bulkForm.priceMode === "decrease_pct") && bulkForm.priceValue !== "") {
-      fields.sellingPriceAdjustPercent = (bulkForm.priceMode === "increase_pct" ? 1 : -1) * Number(bulkForm.priceValue);
-    }
-    if (bulkForm.costMode === "set" && bulkForm.costValue !== "") fields.costPrice = Number(bulkForm.costValue);
-    if ((bulkForm.costMode === "increase_pct" || bulkForm.costMode === "decrease_pct") && bulkForm.costValue !== "") {
-      fields.costPriceAdjustPercent = (bulkForm.costMode === "increase_pct" ? 1 : -1) * Number(bulkForm.costValue);
-    }
-    if (bulkForm.taxable !== "keep") fields.isTaxable = bulkForm.taxable === "true";
-    if (bulkForm.trackStock !== "keep") fields.trackStock = bulkForm.trackStock === "true";
     if (bulkForm.tags.trim()) fields.tags = bulkForm.tags.trim();
-    if (bulkForm.fallbackColor) fields.fallbackColor = bulkForm.fallbackColor;
     if (Object.keys(fields).length === 0) { toast("Choose at least one field to update", "error"); return; }
 
     setBulkSaving(true);
@@ -287,14 +235,14 @@ export default function AdminMasterCatalogPage() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="text-2xl font-bold dark:text-slate-100">Master Catalog</h1>
-          <p className="text-sm text-slate-500 mt-1 dark:text-slate-400">Shared product database — every item added here appears in the tenants&apos; Global Catalog and can pre-fill their Add Product form by barcode lookup</p>
+          <p className="text-sm text-slate-500 mt-1 dark:text-slate-400">Shared descriptive product catalogue — tenants pre-fill their Add Product form by barcode lookup and set their own prices, tax and stock. Items added here appear in the tenants&apos; Global Catalog.</p>
         </div>
         <Button onClick={openNew}>+ Add Product</Button>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 mb-4">
         <div className="flex items-center gap-2 flex-1 min-w-[240px] max-w-xl">
-          <Input type="text" placeholder="Search by name, barcode, SKU, brand, category, unit or tags..." value={search}
+          <Input type="text" placeholder="Search by name, barcode, brand, category, unit or tags..." value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="flex-1" />
           <Button
@@ -331,7 +279,8 @@ export default function AdminMasterCatalogPage() {
 
       <Card className="mb-4">
         <CardBody className="py-3 px-4 text-xs text-slate-500 dark:text-slate-400">
-          <strong className="text-slate-600 dark:text-slate-300">Template columns:</strong> Barcode*, Name*, SKU, Brand, Category, Unit, Type, Description, ImageURL, TaxRate, SellingPrice, CostPrice, Taxable, TrackStock, ReorderLevel, TargetStock, MinimumOrderQty, OrderMultiple, Tags, FallbackColor. Type accepts standard, variant, serialized, kit, service, raw_material or digital; booleans accept true/false or yes/no.
+          <strong className="text-slate-600 dark:text-slate-300">Template columns:</strong> Barcode*, Name*, Brand, Category, Unit, Type, Description, ImageURL, Tags.
+          The Master Catalog stores descriptive information only — never prices, tax or stock. Type accepts standard, variant, serialized, kit, service, raw_material or digital.
         </CardBody>
       </Card>
 
@@ -340,8 +289,7 @@ export default function AdminMasterCatalogPage() {
           <CardBody>
             <CardTitle className="mb-4 p-0">{editing ? "Edit" : "Add"} Global Product</CardTitle>
 
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Basics</p>
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div>
                 <Label>Barcode *</Label>
                 <div className="flex gap-2">
@@ -352,7 +300,6 @@ export default function AdminMasterCatalogPage() {
                 </div>
               </div>
               <div className="md:col-span-2"><Label>Name *</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-              <div><Label>SKU</Label><Input value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></div>
               <div><Label>Brand</Label><Input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} /></div>
               <div><Label>Category</Label><Input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} /></div>
               <div>
@@ -368,44 +315,9 @@ export default function AdminMasterCatalogPage() {
                   {PRODUCT_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
                 </Select>
               </div>
-              <div className="md:col-span-4"><Label>Image URL</Label><Input value={form.imageUrl} onChange={(e) => setForm({ ...form, imageUrl: e.target.value })} /></div>
-              <div className="md:col-span-4"><Label>Description</Label><Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} /></div>
-            </div>
-
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Pricing &amp; Tax</p>
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
-              <div><Label>Selling Price</Label><Input type="number" min={0} step="0.01" value={form.sellingPrice} onChange={(e) => setForm({ ...form, sellingPrice: e.target.value })} /></div>
-              <div><Label>Cost Price</Label><Input type="number" min={0} step="0.01" value={form.costPrice} onChange={(e) => setForm({ ...form, costPrice: e.target.value })} /></div>
-              <div>
-                <Label>Tax Rate (%)</Label>
-                <Input list="master-tax-rate-options" type="number" min={0} step="0.01" placeholder="Store default" value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} />
-                <datalist id="master-tax-rate-options">
-                  {TAX_RATE_PRESETS.map((r) => <option key={r} value={r} />)}
-                </datalist>
-                <p className="text-[11px] text-slate-400 mt-1">Suggested rate — tenant lookup links a matching tax group or sets a product-level tax rate.</p>
-              </div>
-              <div className="flex items-end gap-6 pb-2">
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.isTaxable} onChange={(e) => setForm({ ...form, isTaxable: e.target.checked })} className="w-4 h-4 accent-sales" /> Taxable</label>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.trackStock} onChange={(e) => setForm({ ...form, trackStock: e.target.checked })} className="w-4 h-4 accent-sales" /> Track Stock</label>
-              </div>
-            </div>
-
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Stock &amp; Presentation</p>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div><Label>Reorder Level</Label><Input type="number" min={0} value={form.reorderLevel} onChange={(e) => setForm({ ...form, reorderLevel: e.target.value })} /></div>
-              <div><Label>Target Stock</Label><Input type="number" min={0} value={form.targetStock} onChange={(e) => setForm({ ...form, targetStock: e.target.value })} /></div>
-              <div><Label>Min Order Qty</Label><Input type="number" min={0} value={form.minimumOrderQty} onChange={(e) => setForm({ ...form, minimumOrderQty: e.target.value })} /></div>
-              <div><Label>Order Multiple</Label><Input type="number" min={0} value={form.orderMultiple} onChange={(e) => setForm({ ...form, orderMultiple: e.target.value })} /></div>
+              <div className="md:col-span-2"><Label>Image URL</Label><Input value={form.imageUrl} onChange={(e) => setForm({ ...form, imageUrl: e.target.value })} placeholder="https://… or /uploads/…" /></div>
               <div className="md:col-span-2"><Label>Tags (comma separated)</Label><Input value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} /></div>
-              <div className="md:col-span-2">
-                <Label>Fallback Color</Label>
-                <div className="flex gap-1.5 flex-wrap pt-1">
-                  {COLOR_OPTIONS.map((c) => (
-                    <button key={c} type="button" onClick={() => setForm({ ...form, fallbackColor: form.fallbackColor === c ? "" : c })}
-                      className={`w-7 h-7 rounded-lg transition-all ${form.fallbackColor === c ? "ring-2 ring-offset-2 ring-slate-800 scale-110" : ""}`} style={{ backgroundColor: c }} />
-                  ))}
-                </div>
-              </div>
+              <div className="md:col-span-4"><Label>Description</Label><Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={3} /></div>
             </div>
 
             <div className="flex gap-2 mt-5">
@@ -448,8 +360,7 @@ export default function AdminMasterCatalogPage() {
                 <Th className="p-4">Category</Th>
                 <Th className="p-4">Unit</Th>
                 <Th className="p-4">Type</Th>
-                <Th className="p-4">Price</Th>
-                <Th className="p-4">Tax %</Th>
+                <Th className="p-4">Tags</Th>
                 <Th className="p-4">Actions</Th>
               </Tr>
             </THead>
@@ -465,8 +376,7 @@ export default function AdminMasterCatalogPage() {
                   <Td className="p-4 text-slate-500 dark:text-slate-400">{p.category || "—"}</Td>
                   <Td className="p-4 text-slate-500 dark:text-slate-400">{p.unit || "—"}</Td>
                   <Td className="p-4 text-slate-500 dark:text-slate-400 capitalize">{(p.type || "standard").replace("_", " ")}</Td>
-                  <Td className="p-4 text-slate-500 dark:text-slate-400">{p.sellingPrice != null ? `MVR ${Number(p.sellingPrice).toFixed(2)}` : "—"}</Td>
-                  <Td className="p-4 text-slate-500 dark:text-slate-400">{p.taxRate != null ? `${p.taxRate}%` : "—"}</Td>
+                  <Td className="p-4 text-slate-500 dark:text-slate-400 max-w-[160px] truncate">{p.tags || "—"}</Td>
                   <Td className="p-4 space-x-2">
                     <Button variant="ghost" size="sm" onClick={() => openEdit(p)}>Edit</Button>
                     <Button variant="danger-soft" size="sm" onClick={() => handleDelete(p)}>Delete</Button>
@@ -475,7 +385,7 @@ export default function AdminMasterCatalogPage() {
               ))}
               {products.length === 0 && (
                 <Tr>
-                  <Td colSpan={10} className="text-center">
+                  <Td colSpan={9} className="text-center">
                     <EmptyState title="No products found." className="py-8" />
                   </Td>
                 </Tr>
@@ -534,57 +444,7 @@ export default function AdminMasterCatalogPage() {
               {PRODUCT_TYPES.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
             </Select>
           </div>
-          <div><Label>Tax Rate (%)</Label><Input type="number" step="0.01" min={0} value={bulkForm.taxRate} onChange={(e) => setBulkForm({ ...bulkForm, taxRate: e.target.value })} placeholder="Keep current" /></div>
-          <div>
-            <Label>Taxable</Label>
-            <Select value={bulkForm.taxable} onChange={(e) => setBulkForm({ ...bulkForm, taxable: e.target.value as typeof bulkForm.taxable })}>
-              <option value="keep">Keep current</option>
-              <option value="true">Taxable</option>
-              <option value="false">Non-taxable</option>
-            </Select>
-          </div>
-          <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2 items-end border-t pt-3">
-            <div>
-              <Label>Selling Price</Label>
-              <Select value={bulkForm.priceMode} onChange={(e) => setBulkForm({ ...bulkForm, priceMode: e.target.value as typeof bulkForm.priceMode })}>
-                <option value="keep">Keep current</option>
-                <option value="set">Set to value</option>
-                <option value="increase_pct">Increase by %</option>
-                <option value="decrease_pct">Decrease by %</option>
-              </Select>
-            </div>
-            <div><Label>{bulkForm.priceMode.includes("pct") ? "Percentage (%)" : "Value (MVR)"}</Label><Input type="number" step="0.01" min={0} disabled={bulkForm.priceMode === "keep"} value={bulkForm.priceValue} onChange={(e) => setBulkForm({ ...bulkForm, priceValue: e.target.value })} placeholder={bulkForm.priceMode === "keep" ? "—" : "0"} /></div>
-          </div>
-          <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-2 items-end border-t pt-3">
-            <div>
-              <Label>Cost Price</Label>
-              <Select value={bulkForm.costMode} onChange={(e) => setBulkForm({ ...bulkForm, costMode: e.target.value as typeof bulkForm.costMode })}>
-                <option value="keep">Keep current</option>
-                <option value="set">Set to value</option>
-                <option value="increase_pct">Increase by %</option>
-                <option value="decrease_pct">Decrease by %</option>
-              </Select>
-            </div>
-            <div><Label>{bulkForm.costMode.includes("pct") ? "Percentage (%)" : "Value (MVR)"}</Label><Input type="number" step="0.01" min={0} disabled={bulkForm.costMode === "keep"} value={bulkForm.costValue} onChange={(e) => setBulkForm({ ...bulkForm, costValue: e.target.value })} placeholder={bulkForm.costMode === "keep" ? "—" : "0"} /></div>
-          </div>
-          <div>
-            <Label>Track Stock</Label>
-            <Select value={bulkForm.trackStock} onChange={(e) => setBulkForm({ ...bulkForm, trackStock: e.target.value as typeof bulkForm.trackStock })}>
-              <option value="keep">Keep current</option>
-              <option value="true">Track stock</option>
-              <option value="false">Do not track</option>
-            </Select>
-          </div>
-          <div><Label>Tags (comma separated)</Label><Input value={bulkForm.tags} onChange={(e) => setBulkForm({ ...bulkForm, tags: e.target.value })} placeholder="Keep current" /></div>
-          <div className="md:col-span-2">
-            <Label>Fallback Color</Label>
-            <div className="flex gap-1.5 flex-wrap pt-1">
-              {COLOR_OPTIONS.map((c) => (
-                <button key={c} type="button" onClick={() => setBulkForm({ ...bulkForm, fallbackColor: bulkForm.fallbackColor === c ? "" : c })}
-                  className={`w-7 h-7 rounded-lg transition-all ${bulkForm.fallbackColor === c ? "ring-2 ring-offset-2 ring-slate-800 scale-110" : ""}`} style={{ backgroundColor: c }} />
-              ))}
-            </div>
-          </div>
+          <div className="md:col-span-2"><Label>Tags (comma separated)</Label><Input value={bulkForm.tags} onChange={(e) => setBulkForm({ ...bulkForm, tags: e.target.value })} placeholder="Keep current" /></div>
         </div>
       </Modal>
 
