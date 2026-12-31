@@ -221,6 +221,7 @@ model OutletSettings {
 
   taxInclusivePricing Boolean @default(false)
   gstRecoverable      Boolean @default(false) // input GST recoverable; excluded from inventory cost when true
+  posView             String  @default("grid") // grid | invoice
 
   defaultPrepMinutes Int     @default(15)
   autoRouteToStation Boolean @default(true)
@@ -774,10 +775,13 @@ model Customer {
   groupId            String?
   tierId             String?
   gstTin             String?
+  dateOfBirth        DateTime?
   creditLimit        Float    @default(0)
+  creditTermDays     Int      @default(30)
   outstandingBalance Float    @default(0)
   loyaltyPoints      Int      @default(0)
   lifetimeSpend      Float    @default(0)
+  tags               String?
   notes              String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
@@ -2324,6 +2328,7 @@ model TenantSettings {
   // Taxes tab
   taxInclusivePricing Boolean @default(false)
   gstRecoverable      Boolean @default(false) // input GST recoverable; excluded from inventory cost when true
+  posView             String  @default("grid") // grid | invoice
 
   // Restaurant
   defaultPrepMinutes Int     @default(15)

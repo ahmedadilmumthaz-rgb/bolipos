@@ -17,10 +17,12 @@ import ExecutiveTab from "./_components/ExecutiveTab";
 import AiInsightsTab from "./_components/AiInsightsTab";
 import PurchasingTab from "./_components/PurchasingTab";
 import LoyaltyTab from "./_components/LoyaltyTab";
+import SummaryTab from "./_components/SummaryTab";
 
-type TabKey = "dashboard" | "ai-insights" | "executive" | "employees" | "kitchen" | "restaurant" | "sales" | "customers" | "inventory" | "purchasing" | "loyalty";
+type TabKey = "summary" | "dashboard" | "ai-insights" | "executive" | "employees" | "kitchen" | "restaurant" | "sales" | "customers" | "inventory" | "purchasing" | "loyalty";
 
 const TABS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
+  { key: "summary", label: "Summary", icon: <BarChart3 className="w-4 h-4" /> },
   { key: "dashboard", label: "Dashboard", icon: <UtensilsCrossed className="w-4 h-4" /> },
   { key: "ai-insights", label: "AI Insights", icon: <Sparkles className="w-4 h-4" /> },
   { key: "executive", label: "Executive", icon: <BarChart3 className="w-4 h-4" /> },
@@ -47,7 +49,7 @@ function iso(d: Date): string {
 }
 
 function AnalyticsPageInner() {
-  const [tab, setTab] = useState<TabKey>("dashboard");
+  const [tab, setTab] = useState<TabKey>("summary");
   const [rangeKey, setRangeKey] = useState("30d");
   const [startDate, setStartDate] = useState(() => {
     const d = new Date(); d.setDate(d.getDate() - 29); return iso(d);
@@ -110,6 +112,7 @@ function AnalyticsPageInner() {
       </div>
 
       <div key={reloadKey}>
+        {tab === "summary" && <SummaryTab {...tabProps} />}
         {tab === "dashboard" && <DashboardTab date={today} outletId={outletId} outletQuery={outletQuery} />}
         {tab === "ai-insights" && <AiInsightsTab {...tabProps} />}
         {tab === "executive" && <ExecutiveTab {...tabProps} />}

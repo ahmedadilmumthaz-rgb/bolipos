@@ -7,6 +7,7 @@ import {formatCurrency} from "@/lib/currency";
 import {usePOS} from "@/lib/pos/usePOS";
 import ModifierModal from "@/components/pos/ModifierModal";
 import UnitModal from "@/components/pos/UnitModal";
+import InvoicePOSView from "@/components/pos/InvoicePOSView";
 import PosCart from "@/components/pos/PosCart";
 import PosMobileCart from "@/components/pos/PosMobileCart";
 import PosShell from "@/components/pos/PosShell";
@@ -85,6 +86,10 @@ export default function RetailPOSPage() {
 
   if (pos.loading)
     return <LoadingText label="Loading POS..." />;
+
+  if (pos.posView === "invoice") {
+    return <InvoicePOSView pos={pos} mode="retail" />;
+  }
 
   const cartProps: CartPanelProps = {
     cart: pos.cart,

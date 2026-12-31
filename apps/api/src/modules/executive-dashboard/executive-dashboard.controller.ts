@@ -14,6 +14,6 @@ export class ExecutiveDashboardController {
   @Get()
   @Permissions(PERMISSIONS.CAN_VIEW_REPORTS)
   get(@Req() req: AuthenticatedRequest) {
-    return this.executiveDashboardService.getExecutive(req.tenantId);
+    return this.executiveDashboardService.getExecutive(req.tenantId, req.user?.id, req.outletId || req.user?.outletId);
   }
 }

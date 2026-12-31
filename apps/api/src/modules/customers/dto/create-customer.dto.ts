@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsEmail, IsNumber, IsInt } from "class-validator";
+import { IsString, IsOptional, IsEmail, IsNumber, IsInt, IsDateString, Min } from "class-validator";
 
 export class CreateCustomerDto {
   @IsString()
@@ -21,8 +21,16 @@ export class CreateCustomerDto {
   gstTin?: string;
 
   @IsOptional()
+  @IsDateString()
+  dateOfBirth?: string | null;
+
+  @IsOptional()
   @IsString()
   groupId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  tierId?: string | null;
 
   @IsOptional()
   @IsNumber()
@@ -30,7 +38,16 @@ export class CreateCustomerDto {
 
   @IsOptional()
   @IsInt()
+  @Min(0)
+  creditTermDays?: number;
+
+  @IsOptional()
+  @IsInt()
   loyaltyPoints?: number;
+
+  @IsOptional()
+  @IsString()
+  tags?: string | null;
 
   @IsOptional()
   @IsString()

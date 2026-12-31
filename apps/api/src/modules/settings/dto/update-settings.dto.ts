@@ -30,6 +30,7 @@ export class UpdateSettingsDto {
   // Taxes
   @IsOptional() @IsBoolean() taxInclusivePricing?: boolean;
   @IsOptional() @IsBoolean() gstRecoverable?: boolean;
+  @IsOptional() @IsIn(["grid", "invoice"]) posView?: string;
   // POS extras (frontend form)
   @IsOptional() @IsString() defaultPrinter?: string;
   @IsOptional() @IsString() taxName?: string;

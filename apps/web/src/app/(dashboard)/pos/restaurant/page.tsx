@@ -13,6 +13,7 @@ import { AlertTriangle, Zap } from "lucide-react";
 import {formatCurrency} from "@/lib/currency";
 import ModifierModal from "@/components/pos/ModifierModal";
 import UnitModal from "@/components/pos/UnitModal";
+import InvoicePOSView from "@/components/pos/InvoicePOSView";
 import PosCart from "@/components/pos/PosCart";
 import PosMobileCart from "@/components/pos/PosMobileCart";
 import PosShell from "@/components/pos/PosShell";
@@ -126,6 +127,19 @@ function RestaurantPOSPageInner() {
   }
 
   // Ordering view for selected table
+  if (pos.posView === "invoice") {
+    return (
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <Button variant="ghost" size="sm" onClick={() => { setSelectedTable(null); pos.setTableId(null); }} className="px-0 py-0 gap-2 text-slate-600 hover:text-slate-800">
+            <span className="font-medium">{selectedTable.name}</span>
+          </Button>
+          <span className="text-xs text-slate-400">Table selected · Invoice view</span>
+        </div>
+        <InvoicePOSView pos={pos} mode="restaurant" />
+      </div>
+    );
+  }
   const cartProps: CartPanelProps = {
     cart: pos.cart,
     discount: pos.discount,

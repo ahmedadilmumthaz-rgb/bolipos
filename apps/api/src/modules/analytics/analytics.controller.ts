@@ -21,6 +21,17 @@ export class AnalyticsController {
     return this.analyticsService.dashboard(req.tenantId, outletId || undefined, date);
   }
 
+  @Get("summary")
+  summary(
+    @Req() req: AuthenticatedRequest,
+    @Query("startDate") startDate?: string,
+    @Query("endDate") endDate?: string,
+    @Query("date") date?: string,
+    @Query("outletId") outletId?: string,
+  ) {
+    return this.analyticsService.summary(req.tenantId, outletId || undefined, startDate, endDate, date);
+  }
+
   @Get("employees")
   employees(
     @Req() req: AuthenticatedRequest,

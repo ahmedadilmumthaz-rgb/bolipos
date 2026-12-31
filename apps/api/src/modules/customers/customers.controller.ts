@@ -75,6 +75,21 @@ export class CustomersController {
     return this.customersService.getStats(req.tenantId);
   }
 
+  @Get(":id/profile")
+  getProfile(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
+    return this.customersService.getProfile(id, req.tenantId);
+  }
+
+  @Get(":id/bills")
+  getBills(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
+    return this.customersService.getBills(id, req.tenantId);
+  }
+
+  @Get(":id/timeline")
+  getTimeline(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
+    return this.customersService.getTimeline(id, req.tenantId);
+  }
+
   @Get(":id")
   findOne(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
     return this.customersService.findOne(id, req.tenantId);

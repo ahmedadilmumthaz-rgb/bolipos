@@ -13,7 +13,7 @@ const OUTLET_SETTINGS_FIELDS = [
   "taxCalculationMode", "maxDiscountPercent", "roundingMode", "requireCustomer", "quickCashAmounts",
   "defaultPrinter", "taxName", "gstRate", "gstRegNo", "reservationBufferMin", "defaultGuestCount",
   "openingHour", "closingHour", "noShowGraceMin",
-  "taxInclusivePricing", "gstRecoverable", "defaultPrepMinutes", "autoRouteToStation",
+  "taxInclusivePricing", "gstRecoverable", "posView", "defaultPrepMinutes", "autoRouteToStation",
   "invoicePrefix", "invoiceNextNumber", "quotePrefix", "quoteNextNumber", "defaultTerms", "publicNotes",
   "documentShowLogo", "documentShowWatermark", "documentShowAmountWords", "documentShowQR",
   "documentShowTaxBreakdown", "documentFooter",

@@ -1404,6 +1404,280 @@ export class AnalyticsService {
   // ─────────────────────────────────────────────
   // Executive dashboard — P&L overview
   // ─────────────────────────────────────────────
+  // ─── Enhanced summary analytics with date-range / selected-date filters ───
+
+  private dateKeyUTC(d: Date) {
+    return d.toISOString().slice(0, 10);
+  }
+
+  private formatDayLabel(key: string) {
+    try {
+      return new Date(key + "T00:00:00.000Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+    } catch { return key; }
+  }
+
+  private async computeSummaryPeriod(tenantId: string, outletId: string | undefined, startD: Date, endD: Date, includeBreakdowns: boolean) {
+    const where: any = { tenantId, createdAt: { gte: startD, lte: endD }, status: { not: "held" } };
+    if (outletId) where.outletId = outletId;
+    const sales = await this.prisma.sale.findMany({
+      where,
+      include: {
+        items: {
+          include: {
+            product: {
+              select: {
+                id: true, name: true, costPrice: true,
+                category: { select: { name: true } },
+                brand: { select: { name: true } },
+                preferredSupplier: { select: { name: true } },
+              },
+            },
+          },
+        },
+        customer: { select: { id: true, name: true } },
+      },
+    });
+
+    const completed = sales.filter((s) => s.status === "completed");
+    let revenueExTax = 0, cost = 0, discounts = 0, taxCollected = 0, salesIncTax = 0;
+    const trendMap = new Map<string, { date: string; label: string; revenueExTax: number; cost: number; profit: number; salesIncTax: number; orders: number }>();
+    const productMap = new Map<string, any>();
+    const brandMap = new Map<string, any>();
+    const categoryMap = new Map<string, any>();
+    const supplierMap = new Map<string, any>();
+    const customerMap = new Map<string, any>();
+    const paymentMap = new Map<string, { method: string; revenue: number; orders: number }>();
+
+    const addGroup = (map: Map<string, any>, key: string, revenue: number, lineCost: number, qty: number, extra?: any) => {
+      const cur = map.get(key) || { name: key, revenue: 0, cost: 0, profit: 0, qty: 0, ...extra };
+      cur.revenue = round2(cur.revenue + revenue);
+      cur.cost = round2(cur.cost + lineCost);
+      cur.profit = round2(cur.revenue - cur.cost);
+      cur.qty = Math.round((cur.qty + qty) * 1000) / 1000;
+      if (extra) {
+        for (const k of Object.keys(extra)) {
+          if (typeof extra[k] === "number") cur[k] = Math.round((cur[k] + extra[k]) * 100) / 100;
+          else if (cur[k] === undefined) cur[k] = extra[k];
+        }
+      }
+      map.set(key, cur);
+    };
+
+    for (const sale of completed) {
+      const saleRev = round2(Math.max(0, (Number(sale.total) || 0) - (Number(sale.tax) || 0)));
+      const saleTax = round2(Number(sale.tax) || 0);
+      const saleDiscount = round2(Number(sale.discount) || 0);
+      const saleTotal = round2(Number(sale.total) || 0);
+      revenueExTax = round2(revenueExTax + saleRev);
+      taxCollected = round2(taxCollected + saleTax);
+      discounts = round2(discounts + saleDiscount);
+      salesIncTax = round2(salesIncTax + saleTotal);
+
+      const key = this.dateKeyUTC(sale.createdAt);
+      const t = trendMap.get(key) || { date: key, label: this.formatDayLabel(key), revenueExTax: 0, cost: 0, profit: 0, salesIncTax: 0, orders: 0 };
+      t.revenueExTax = round2(t.revenueExTax + saleRev);
+      t.salesIncTax = round2(t.salesIncTax + saleTotal);
+      t.orders += 1;
+
+      let saleCost = 0;
+      for (const item of sale.items) {
+        const qty = Math.max(0, (Number(item.quantity) || 0) - (Number(item.refundedQuantity) || 0));
+        if (qty <= 0) continue;
+        const baseQty = qty * (Number((item as any).unitScale) > 0 ? Number((item as any).unitScale) : 1);
+        const unitCost = Number((item as any).product?.costPrice) || 0;
+        const lineCost = round2(baseQty * unitCost);
+        const lineRev = saleTotal > 0 ? round2((Number(item.totalPrice) || 0) * (saleRev / saleTotal)) : round2(Number(item.totalPrice) || 0);
+        saleCost = round2(saleCost + lineCost);
+        if (includeBreakdowns) {
+          const prodName = item.productName || (item as any).product?.name || "Item";
+          addGroup(productMap, prodName, lineRev, lineCost, qty, { productId: item.productId || null });
+          addGroup(brandMap, (item as any).product?.brand?.name || "Unbranded", lineRev, lineCost, qty);
+          addGroup(categoryMap, (item as any).product?.category?.name || "Uncategorized", lineRev, lineCost, qty);
+          addGroup(supplierMap, (item as any).product?.preferredSupplier?.name || "Unassigned supplier", lineRev, lineCost, qty);
+        }
+      }
+      cost = round2(cost + saleCost);
+      t.cost = round2(t.cost + saleCost);
+      t.profit = round2(t.revenueExTax - t.cost);
+      trendMap.set(key, t);
+
+      if (includeBreakdowns) {
+        const custName = sale.customer?.name || "Walk-in customer";
+        const cur = customerMap.get(custName) || { name: custName, revenue: 0, cost: 0, profit: 0, orders: 0, qty: 0 };
+        cur.revenue = round2(cur.revenue + saleRev);
+        cur.cost = round2(cur.cost + saleCost);
+        cur.profit = round2(cur.revenue - cur.cost);
+        cur.orders += 1;
+        customerMap.set(custName, cur);
+        const pmKey = String(sale.paymentMethod || "cash");
+        const pm = paymentMap.get(pmKey) || { method: pmKey, revenue: 0, orders: 0 };
+        pm.revenue = round2(pm.revenue + saleRev);
+        pm.orders += 1;
+        paymentMap.set(pmKey, pm);
+      }
+    }
+
+    const refundBills = sales.filter((s) => ["refunded", "partially_refunded"].includes(s.status)).length;
+    const voidBills = sales.filter((s) => s.status === "voided").length;
+    const profit = round2(revenueExTax - cost);
+    const summary = {
+      revenueExTax: round2(revenueExTax),
+      cost: round2(cost),
+      profit,
+      discounts: round2(discounts),
+      taxCollected: round2(taxCollected),
+      salesIncTax: round2(salesIncTax),
+      salesCount: completed.length,
+      refundBills,
+      voidBills,
+      avgSale: completed.length ? round2(salesIncTax / completed.length) : 0,
+      marginPct: revenueExTax > 0 ? round2((profit / revenueExTax) * 100) : 0,
+    };
+
+    const trend: any[] = [];
+    const cursor = new Date(startD);
+    while (cursor.getTime() <= endD.getTime() && trend.length < 400) {
+      const key = this.dateKeyUTC(cursor);
+      trend.push(trendMap.get(key) || { date: key, label: this.formatDayLabel(key), revenueExTax: 0, cost: 0, profit: 0, salesIncTax: 0, orders: 0 });
+      cursor.setUTCDate(cursor.getUTCDate() + 1);
+    }
+
+    const sorted = (map: Map<string, any>, key: "revenue" | "profit" | "qty" = "revenue") =>
+      [...map.values()].map((x) => ({ ...x, marginPct: x.revenue > 0 ? round2((x.profit / x.revenue) * 100) : null })).sort((a, b) => (b[key] || 0) - (a[key] || 0)).slice(0, 50);
+
+    return {
+      summary,
+      trend,
+      breakdowns: includeBreakdowns ? {
+        products: sorted(productMap),
+        brands: sorted(brandMap),
+        categories: sorted(categoryMap),
+        suppliers: sorted(supplierMap),
+        customers: [...customerMap.values()].map((c) => ({ ...c, marginPct: c.revenue > 0 ? round2((c.profit / c.revenue) * 100) : null, avgOrder: c.orders ? round2(c.revenue / c.orders) : 0 })).sort((a, b) => b.revenue - a.revenue).slice(0, 50),
+        paymentMethods: [...paymentMap.values()].sort((a, b) => b.revenue - a.revenue),
+      } : undefined,
+    };
+  }
+
+  async summary(tenantId: string, outletId?: string, startDate?: string, endDate?: string, selectedDate?: string) {
+    let { startD, endD } = this.periodRange(startDate, endDate);
+    if (startD > endD) { const tmp = startD; startD = endD; endD = tmp; }
+    const span = Math.max(0, endD.getTime() - startD.getTime());
+    const prevEnd = new Date(startD.getTime() - 1);
+    const prevStart = new Date(prevEnd.getTime() - span);
+
+    const selectedKey = selectedDate || this.dateKeyUTC(endD);
+    const selStart = new Date(selectedKey + "T00:00:00.000Z");
+    const selEnd = new Date(selectedKey + "T23:59:59.999Z");
+
+    const [cur, prev, selectedSales, products, outletOverrides] = await Promise.all([
+      this.computeSummaryPeriod(tenantId, outletId, startD, endD, true),
+      this.computeSummaryPeriod(tenantId, outletId, prevStart, prevEnd, false),
+      this.prisma.sale.findMany({
+        where: {
+          tenantId, status: "completed",
+          ...(outletId ? { outletId } : {}),
+          createdAt: { gte: selStart, lte: selEnd },
+        },
+        include: { items: { include: { product: { select: { costPrice: true } } } } },
+      }),
+      this.prisma.product.findMany({
+        where: { tenantId, trackStock: true },
+        select: { id: true, name: true, sku: true, stock: true, costPrice: true, sellingPrice: true, lowStockThreshold: true },
+      }),
+      outletId ? this.prisma.productOutlet.findMany({ where: { tenantId, outletId } }) : Promise.resolve([]),
+    ]);
+
+    const overrideMap = new Map(outletOverrides.map((o) => [o.productId, o]));
+    let selRevenue = 0, selCost = 0, selTax = 0, selTotal = 0;
+    const hourlyMap = new Map<number, { revenueExTax: number; cost: number; profit: number; orders: number }>();
+    for (const sale of selectedSales) {
+      const saleRev = round2(Math.max(0, (Number(sale.total) || 0) - (Number(sale.tax) || 0)));
+      const saleTotal = round2(Number(sale.total) || 0);
+      let saleCost = 0;
+      for (const item of sale.items) {
+        const qty = Math.max(0, (Number(item.quantity) || 0) - (Number(item.refundedQuantity) || 0));
+        const baseQty = qty * (Number((item as any).unitScale) > 0 ? Number((item as any).unitScale) : 1);
+        saleCost = round2(saleCost + baseQty * (Number((item as any).product?.costPrice) || 0));
+      }
+      selRevenue = round2(selRevenue + saleRev);
+      selCost = round2(selCost + saleCost);
+      selTax = round2(selTax + (Number(sale.tax) || 0));
+      selTotal = round2(selTotal + saleTotal);
+      const h = sale.createdAt.getUTCHours();
+      const curH = hourlyMap.get(h) || { revenueExTax: 0, cost: 0, profit: 0, orders: 0 };
+      curH.revenueExTax = round2(curH.revenueExTax + saleRev);
+      curH.cost = round2(curH.cost + saleCost);
+      curH.profit = round2(curH.revenueExTax - curH.cost);
+      curH.orders += 1;
+      hourlyMap.set(h, curH);
+    }
+    const hourly = Array.from({ length: 24 }, (_, h) => {
+      const row = hourlyMap.get(h) || { revenueExTax: 0, cost: 0, profit: 0, orders: 0 };
+      return { hour: h, label: `${String(h).padStart(2, "0")}:00`, ...row };
+    });
+
+    const metric = (key: keyof typeof cur.summary) => {
+      const value = Number(cur.summary[key]) || 0;
+      const previous = Number(prev.summary[key]) || 0;
+      return { value, previous, pct: pct(value, previous) };
+    };
+
+    const inventoryProducts = products.map((p) => {
+      const o = overrideMap.get(p.id);
+      const stock = Number(o?.stock ?? p.stock) || 0;
+      const cost = Number(o?.costPrice ?? p.costPrice) || 0;
+      return { id: p.id, name: p.name, sku: p.sku, stock, costPrice: cost, sellingPrice: Number(o?.sellingPrice ?? p.sellingPrice) || 0, value: round2(stock * cost), lowStockThreshold: p.lowStockThreshold };
+    });
+    const inventory = {
+      totalProducts: inventoryProducts.length,
+      totalUnits: Math.round(inventoryProducts.reduce((s, p) => s + p.stock, 0) * 1000) / 1000,
+      totalValue: round2(inventoryProducts.reduce((s, p) => s + p.value, 0)),
+      retailValue: round2(inventoryProducts.reduce((s, p) => s + p.stock * p.sellingPrice, 0)),
+      outOfStock: inventoryProducts.filter((p) => p.stock <= 0).length,
+      lowStock: inventoryProducts.filter((p) => p.stock > 0 && p.lowStockThreshold != null && p.stock <= p.lowStockThreshold).length,
+      topValue: [...inventoryProducts].sort((a, b) => b.value - a.value).slice(0, 20),
+    };
+
+    return {
+      range: {
+        startDate: this.dateKeyUTC(startD),
+        endDate: this.dateKeyUTC(endD),
+        days: cur.trend.length,
+        previousStartDate: this.dateKeyUTC(prevStart),
+        previousEndDate: this.dateKeyUTC(prevEnd),
+      },
+      selectedDate: selectedKey,
+      metrics: {
+        revenueExTax: metric("revenueExTax"),
+        cost: metric("cost"),
+        profit: metric("profit"),
+        discounts: metric("discounts"),
+        taxCollected: metric("taxCollected"),
+        salesIncTax: metric("salesIncTax"),
+        salesCount: metric("salesCount"),
+        refundBills: metric("refundBills"),
+        voidBills: metric("voidBills"),
+        avgSale: metric("avgSale"),
+        marginPct: metric("marginPct"),
+      },
+      selectedDateSummary: {
+        date: selectedKey,
+        label: this.formatDayLabel(selectedKey),
+        revenueExTax: round2(selRevenue),
+        cost: round2(selCost),
+        profit: round2(selRevenue - selCost),
+        taxCollected: round2(selTax),
+        salesIncTax: round2(selTotal),
+        salesCount: selectedSales.length,
+      },
+      trend: cur.trend,
+      hourly,
+      breakdowns: cur.breakdowns,
+      inventory,
+    };
+  }
+
   async executive(tenantId: string, outletId?: string, startDate?: string, endDate?: string) {
     const { startD, endD } = this.periodRange(startDate, endDate);
     const span = endD.getTime() - startD.getTime();

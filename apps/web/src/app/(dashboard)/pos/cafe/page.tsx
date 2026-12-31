@@ -9,6 +9,7 @@ import {formatCurrency} from "@/lib/currency";
 import {usePOS, type Product} from "@/lib/pos/usePOS";
 import ModifierModal from "@/components/pos/ModifierModal";
 import UnitModal from "@/components/pos/UnitModal";
+import InvoicePOSView from "@/components/pos/InvoicePOSView";
 import PosCart from "@/components/pos/PosCart";
 import PosMobileCart from "@/components/pos/PosMobileCart";
 import PosShell from "@/components/pos/PosShell";
@@ -58,6 +59,10 @@ function CafePOSPageInner() {
 
   if (pos.loading)
     return <LoadingText label="Loading Cafe POS..." />;
+
+  if (pos.posView === "invoice") {
+    return <InvoicePOSView pos={pos} mode="cafe" />;
+  }
 
   const cartProps: CartPanelProps = {
     cart: pos.cart,

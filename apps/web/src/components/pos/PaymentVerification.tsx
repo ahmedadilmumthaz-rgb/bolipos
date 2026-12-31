@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useState } from "react";
+import { useRef, useEffect, useState, useCallback } from "react";
 import { CheckCircle2, Landmark, Paperclip } from "lucide-react";
 import {api, cachedGet, assetUrl} from "@/lib/api";
 import {generateModernReceiptHtml} from "@/lib/receipt";
@@ -60,7 +60,7 @@ export default function PaymentVerification({
     setUploading(false);
   };
 
-  const handlePrint = () => {
+  const handlePrint = useCallback(() => {
     const frame = frameRef.current;
     if (!frame) return;
     const receiptSettings = {
@@ -83,10 +83,25 @@ export default function PaymentVerification({
     doc.write(html);
     doc.close();
     setTimeout(() => {
-      frame.contentWindow!.focus();
-      frame.contentWindow!.print();
+      const printWindow = frame.contentWindow;
+      if (!printWindow) return;
+      printWindow.focus();
+      printWindow.print();
+      // Return keyboard focus to the app so POS shortcuts keep working after printing.
+      window.focus();
     }, 250);
-  };
+  }, [settings, saleData, customerName, tableName]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.code === "KeyP" || e.key.toLowerCase() === "p")) {
+        e.preventDefault();
+        handlePrint();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handlePrint]);
 
   return (
     <>
@@ -101,7 +116,7 @@ export default function PaymentVerification({
               Close
             </Button>
             <Button className="flex-1" onClick={handlePrint}>
-              Print Receipt
+              Print Receipt (Alt+P)
             </Button>
           </div>
         }

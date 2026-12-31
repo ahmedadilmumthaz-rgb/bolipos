@@ -199,6 +199,7 @@ export async function seedOutletSettings(
       defaultGuestCount: tenant.defaultGuestCount,
       taxInclusivePricing: tenant.taxInclusivePricing,
       gstRecoverable: tenant.gstRecoverable,
+      posView: tenant.posView,
       defaultPrepMinutes: tenant.defaultPrepMinutes,
       autoRouteToStation: tenant.autoRouteToStation,
       invoicePrefix: tenant.invoicePrefix,

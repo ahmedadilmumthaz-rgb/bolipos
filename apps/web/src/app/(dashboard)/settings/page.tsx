@@ -40,6 +40,7 @@ const settingsSchema = z.object({
   noShowGraceMin: z.coerce.number().min(0).optional(),
   defaultGuestCount: z.coerce.number().optional(),
   // POS
+  posView: z.string().optional(),
   taxCalculationMode: z.string().optional(),
   maxDiscountPercent: z.coerce.number().optional(),
   roundingMode: z.string().optional(),
@@ -183,7 +184,7 @@ export default function SettingsPage() {
       businessMode: "retail", currency: "MVR", defaultTaxRate: 0, timezone: "Indian/Maldives",
       defaultPaymentMethod: "cash", businessName: "", businessAddress: "", businessPhone: "", businessEmail: "", businessRegNo: "", receiptHeader: "", receiptFooter: "Thank you for your business!",
       receiptShowPrices: true, receiptPaperSize: "80mm", receiptColor: "#6366f1",
-      defaultPrinter: "", gstRate: 0, gstRegNo: "", taxName: "GST",
+      defaultPrinter: "", gstRate: 0, gstRegNo: "", taxName: "GST", posView: "grid",
       reservationBufferMin: 30, noShowGraceMin: 30, defaultGuestCount: 2,
       taxCalculationMode: "per_transaction", maxDiscountPercent: 100, roundingMode: "none",
       requireCustomer: false, taxInclusivePricing: false, gstRecoverable: false, defaultPrepMinutes: 15, autoRouteToStation: true,
@@ -381,6 +382,19 @@ export default function SettingsPage() {
               <CardBody>
               <CardTitle className="mb-4">POS Settings</CardTitle>
               <div className="divide-y divide-slate-100">
+                <div className="flex items-start gap-4 py-3">
+                  <label className="text-sm text-slate-500 w-44 shrink-0 pt-2">POS View</label>
+                  <div className="flex-1 space-y-2">
+                    <Select {...register("posView")}>
+                      <option value="grid">Product cards (default)</option>
+                      <option value="invoice">Invoice / table view (no product cards)</option>
+                    </Select>
+                    <p className="text-xs text-slate-400">
+                      Product cards shows the visual product grid. Invoice view uses a fast search-and-table bill layout for busy counters.
+                      This preference applies to Retail, Cafe and Restaurant POS.
+                    </p>
+                  </div>
+                </div>
                 <div className="flex items-center gap-4 py-3">
                   <label className="text-sm text-slate-500 w-44 shrink-0">Default Payment</label>
                   <Select {...register("defaultPaymentMethod")} className="flex-1">

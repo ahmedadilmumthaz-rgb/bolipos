@@ -13,11 +13,19 @@ function pctChange(cur: number, prev: number): number | null {
   return Math.round(((cur - prev) / prev) * 100);
 }
 
-function dayStart(offsetDays = 0): Date {
-  const d = new Date();
+function startOfDay(date: Date, offsetDays = 0): Date {
+  const d = new Date(date);
   d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - offsetDays);
+  d.setDate(d.getDate() + offsetDays);
   return d;
+}
+
+function localDateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function weekdayName(d: Date): string {
+  return d.toLocaleDateString("en-US", { weekday: "long" });
 }
 
 @Injectable()
@@ -29,17 +37,21 @@ export class ExecutiveDashboardService {
     private deliveryService: DeliveryService,
   ) {}
 
-  async getExecutive(tenantId: string) {
+  async getExecutive(tenantId: string, userId?: string, outletId?: string) {
     const now = new Date();
-    const todayStart = dayStart(0);
-    const yesterdayStart = dayStart(1);
+    const todayStart = startOfDay(now);
+    const tomorrowStart = startOfDay(now, 1);
+    const yesterdayStart = startOfDay(now, -1);
+    const lastWeekStart = startOfDay(now, -7);
+    const lastWeekEnd = startOfDay(now, -6);
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
     const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const fetchFrom = new Date(Math.min(lastMonthStart.getTime(), startOfDay(now, -29).getTime()));
 
-    const [completed, saleItems, payments, openPOs, ar, plan, delivery] = await Promise.all([
+    const [completed, saleItems, payments, openPOs, ar, plan, delivery, settings, tenant, user, outlets, productCount, customerCount, userCount] = await Promise.all([
       this.prisma.sale.findMany({
-        where: { tenantId, status: "completed", createdAt: { gte: lastMonthStart } },
-        select: { id: true, total: true, createdAt: true, outletId: true, paymentMethod: true, amountTendered: true },
+        where: { tenantId, status: "completed", createdAt: { gte: fetchFrom } },
+        select: { id: true, total: true, tax: true, createdAt: true, outletId: true, paymentMethod: true, amountTendered: true },
       }),
       this.prisma.saleItem.findMany({
         where: { sale: { tenantId, status: "completed", createdAt: { gte: monthStart } } },
@@ -56,9 +68,16 @@ export class ExecutiveDashboardService {
       this.arService.overview(tenantId),
       this.replenishmentService.getPlan(tenantId, null),
       this.deliveryService.dashboard(tenantId),
+      this.prisma.tenantSettings.findUnique({ where: { tenantId } }),
+      this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, businessType: true } }),
+      userId ? this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }) : Promise.resolve(null),
+      this.prisma.outlet.findMany({ where: { tenantId }, select: { id: true, name: true } }),
+      this.prisma.product.count({ where: { tenantId } }),
+      this.prisma.customer.count({ where: { tenantId } }),
+      this.prisma.user.count({ where: { tenantId } }),
     ]);
 
-    const revenueToday = completed.filter((s) => s.createdAt >= todayStart).reduce((a, s) => a + s.total, 0);
+    const revenueToday = completed.filter((s) => s.createdAt >= todayStart && s.createdAt < tomorrowStart).reduce((a, s) => a + s.total, 0);
     const revenueYesterday = completed.filter((s) => s.createdAt >= yesterdayStart && s.createdAt < todayStart).reduce((a, s) => a + s.total, 0);
     const revenueThisMonth = completed.filter((s) => s.createdAt >= monthStart).reduce((a, s) => a + s.total, 0);
     const revenueLastMonth = completed.filter((s) => s.createdAt >= lastMonthStart && s.createdAt < monthStart).reduce((a, s) => a + s.total, 0);
@@ -73,11 +92,64 @@ export class ExecutiveDashboardService {
     // Charts
     const revenueTrend: { date: string; revenue: number }[] = [];
     for (let d = 13; d >= 0; d--) {
-      const start = dayStart(d);
-      const end = dayStart(d - 1);
+      const start = startOfDay(now, -d);
+      const end = startOfDay(now, -d + 1);
       const rev = completed.filter((s) => s.createdAt >= start && s.createdAt < end).reduce((a, s) => a + s.total, 0);
-      revenueTrend.push({ date: start.toISOString().slice(0, 10), revenue: round2(rev) });
+      revenueTrend.push({ date: localDateKey(start), revenue: round2(rev) });
     }
+
+    // ── Daily net sales (last 30 days) and today's live comparison ──────────
+    const daily: { date: string; revenue: number; net: number; count: number; isToday: boolean }[] = [];
+    let netSalesTotal = 0;
+    for (let d = 29; d >= 0; d--) {
+      const start = startOfDay(now, -d);
+      const end = startOfDay(now, -d + 1);
+      const rows = completed.filter((s) => s.createdAt >= start && s.createdAt < end);
+      const revenue = rows.reduce((a, s) => a + s.total, 0);
+      const tax = rows.reduce((a, s) => a + (s.tax || 0), 0);
+      const net = Math.max(0, revenue - tax);
+      netSalesTotal += net;
+      daily.push({
+        date: localDateKey(start),
+        revenue: round2(revenue),
+        net: round2(net),
+        count: rows.length,
+        isToday: d === 0,
+      });
+    }
+
+    const todayRows = completed.filter((s) => s.createdAt >= todayStart && s.createdAt < tomorrowStart);
+    const yesterdayRows = completed.filter((s) => s.createdAt >= yesterdayStart && s.createdAt < todayStart);
+    const lastWeekRows = completed.filter((s) => s.createdAt >= lastWeekStart && s.createdAt < lastWeekEnd);
+
+    const todayTotal = todayRows.reduce((a, s) => a + s.total, 0);
+    const todayNet = todayRows.reduce((a, s) => a + Math.max(0, s.total - (s.tax || 0)), 0);
+    const todayCredit = todayRows.filter((s) => s.paymentMethod === "credit").reduce((a, s) => a + s.total, 0);
+    const yesterdayTotal = yesterdayRows.reduce((a, s) => a + s.total, 0);
+    const lastWeekTotal = lastWeekRows.reduce((a, s) => a + s.total, 0);
+
+    const cumulativeHours = (rows: typeof completed) => {
+      const buckets = Array.from({ length: 24 }, () => 0);
+      for (const s of rows) {
+        const h = s.createdAt.getHours();
+        if (h >= 0 && h < 24) buckets[h] += s.total;
+      }
+      let running = 0;
+      return buckets.map((v) => {
+        running += v;
+        return round2(running);
+      });
+    };
+    const todayCum = cumulativeHours(todayRows);
+    const yesterdayCum = cumulativeHours(yesterdayRows);
+    const lastWeekCum = cumulativeHours(lastWeekRows);
+    const currentHour = now.getHours();
+    const hourly = Array.from({ length: 24 }, (_, h) => ({
+      hour: h,
+      today: h <= currentHour ? todayCum[h] : null,
+      yesterday: yesterdayCum[h],
+      lastWeek: lastWeekCum[h],
+    }));
 
     const outletMap = new Map<string, number>();
     for (const s of completed) {
@@ -85,7 +157,6 @@ export class ExecutiveDashboardService {
       const k = s.outletId || "base";
       outletMap.set(k, (outletMap.get(k) || 0) + s.total);
     }
-    const outlets = await this.prisma.outlet.findMany({ where: { tenantId }, select: { id: true, name: true } });
     const outletName = new Map(outlets.map((o) => [o.id, o.name]));
     const salesByOutlet = [...outletMap.entries()].map(([id, total]) => ({ outlet: outletName.get(id) || "Base", total: round2(total) })).sort((a, b) => b.total - a.total);
 
@@ -140,8 +211,57 @@ export class ExecutiveDashboardService {
 
     const summary = this.buildSummary(kpis, risks);
 
+    const hasBusiness = !!(settings?.businessName?.trim() || settings?.businessAddress?.trim() || settings?.businessPhone?.trim());
+    const hasTax = Number(settings?.gstRate || 0) > 0 || !!(settings?.gstRegNo || "").trim();
+    const hasPayments = !!(settings?.enabledPaymentMethods && settings.enabledPaymentMethods !== "[]") || !!settings?.defaultPaymentMethod;
+    const setupSteps = [
+      { key: "business", label: "Add your business details", description: "Name, logo, currency and timezone for your receipts", done: hasBusiness, href: "/settings" },
+      { key: "products", label: "Add your first product", description: "Build your catalogue with prices and stock", done: productCount > 0, href: "/products" },
+      { key: "tax", label: "Set up taxes", description: "Configure GST / tax rates for your sales", done: hasTax, href: "/settings" },
+      { key: "payments", label: "Choose payment methods", description: "Enable cash, card, bank transfer and more", done: hasPayments, href: "/settings" },
+      { key: "customers", label: "Add your first customer", description: "Track credit, loyalty and purchase history", done: customerCount > 0, href: "/customers" },
+      { key: "team", label: "Invite your team", description: "Add cashiers, managers and outlet staff", done: userCount > 1, href: "/users" },
+      { key: "online", label: "Take your store online", description: "A free website that sells your products", done: false, href: "" },
+    ];
+    const activeOutlet = outletId ? outlets.find((o) => o.id === outletId) : undefined;
+
     return {
       generatedAt: now.toISOString(),
+      context: {
+        userName: user?.name || "",
+        tenantName: tenant?.name || "",
+        outletName: activeOutlet?.name || "",
+        businessMode: tenant?.businessType || settings?.businessMode || "retail",
+        currency: settings?.currency || "MVR",
+      },
+      setup: {
+        steps: setupSteps,
+        completed: setupSteps.filter((s) => s.done).length,
+        total: setupSteps.length,
+        skipped: 0,
+      },
+      sales: {
+        netSales: {
+          total: round2(netSalesTotal),
+          today: round2(todayNet),
+          daily,
+        },
+        today: {
+          date: localDateKey(now),
+          total: round2(todayTotal),
+          net: round2(todayNet),
+          bills: todayRows.length,
+          credit: round2(todayCredit),
+          deltaVsYesterday: pctChange(todayTotal, yesterdayCum[currentHour]),
+          deltaVsLastWeek: pctChange(todayTotal, lastWeekCum[currentHour]),
+          yesterdayTotal: round2(yesterdayTotal),
+          lastWeekTotal: round2(lastWeekTotal),
+          yesterdayLabel: weekdayName(yesterdayStart),
+          lastWeekLabel: weekdayName(lastWeekStart),
+          currentHour,
+          hourly,
+        },
+      },
       kpis,
       risks,
       charts: { revenueTrend, salesByOutlet, revenueByCategory },

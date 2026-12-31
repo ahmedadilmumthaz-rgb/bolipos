@@ -164,6 +164,7 @@ export function usePOS() {
   const [taxSettings, setTaxSettings] = useState<TaxSettings>({ rate: 0, name: "GST", inclusive: false, regNo: "" });
   const [saleLoading, setSaleLoading] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [posView, setPosView] = useState<"grid" | "invoice">("grid");
 
   const [discount, setDiscount] = useState(0);
   const [discountType, setDiscountType] = useState<"percent" | "fixed">("fixed");
@@ -223,6 +224,7 @@ export function usePOS() {
           inclusive: !!(settingsData as any)?.taxInclusivePricing,
           regNo: (settingsData as any)?.gstRegNo || "",
         });
+        setPosView((settingsData as any)?.posView === "invoice" ? "invoice" : "grid");
         if (Array.isArray(productsData) && productsData.length > 0) {
           const groups = Array.isArray(modifierGroups) ? modifierGroups : [];
           // Index modifier groups by product once instead of scanning the
@@ -472,6 +474,43 @@ export function usePOS() {
           return { ...c, qty, totalPrice: Math.round(unitPrice * qty * 100) / 100 };
         })
         .filter((c) => c.qty > 0)
+    );
+  }, []);
+
+  /** Change the selling unit of an existing cart line. */
+  const setItemUnit = useCallback((index: number, product: Product, unit?: ProductUnit | null) => {
+    setCart((prev) =>
+      prev.map((c, i) => {
+        if (i !== index) return c;
+        const isExtra = !!unit && !unit.isBase;
+        const price = unitSellingPrice(product, unit);
+        const unitName = isExtra ? unit!.name : undefined;
+        const unitScale = isExtra ? Number(unit!.scale) || 1 : undefined;
+        const displayName = unitName ? `${product.name} (${unitName})` : product.name;
+        const unitPrice = price + c.modifiers.reduce((s, m) => s + m.price, 0);
+        return {
+          ...c,
+          name: displayName,
+          basePrice: price,
+          unitName,
+          unitScale,
+          allowDecimal: !!product.isWeighted && !isExtra,
+          unitLabel: isExtra ? unit!.name : (product.unit?.name || undefined),
+          totalPrice: Math.round(unitPrice * c.qty * 100) / 100,
+        };
+      })
+    );
+  }, []);
+
+  /** Update the selling price of a cart line (invoice/table POS view). */
+  const setItemPrice = useCallback((index: number, price: number) => {
+    setCart((prev) =>
+      prev.map((c, i) => {
+        if (i !== index) return c;
+        const basePrice = Math.max(0, Math.round((Number(price) || 0) * 100) / 100);
+        const unitPrice = basePrice + c.modifiers.reduce((s, m) => s + m.price, 0);
+        return { ...c, basePrice, totalPrice: Math.round(unitPrice * c.qty * 100) / 100 };
+      })
     );
   }, []);
 
@@ -859,6 +898,7 @@ export function usePOS() {
     loading,
     saleLoading,
     fetchError,
+    posView,
     discount,
     setDiscount,
     discountType,
@@ -897,6 +937,8 @@ export function usePOS() {
     quickAddWithModifier,
     updateQty,
     setQty,
+    setItemUnit,
+    setItemPrice,
     setItemNote,
     setItemCourse,
     setItemSeat,
