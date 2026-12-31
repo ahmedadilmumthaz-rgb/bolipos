@@ -8,6 +8,7 @@ import {useToast} from "@/components/Toast";
 import Pagination from "@/components/Pagination";
 import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import {barcodeMatchesQuery, barcodesMatch} from "@/lib/barcode";
+import {formatCurrency} from "@/lib/currency";
 import {
   Button, Badge, Input, Select, Label, Modal, Card, CardBody, Field, EmptyState, Tabs, FilterChip,
   Table, TableScroll, TableContainer, THead, TBody, Tr, Th, Td,
@@ -161,7 +162,7 @@ export default function ProductsPage() {
   const [importApplying, setImportApplying] = useState<"merge" | "skip" | null>(null);
   const [barcodeTaken, setBarcodeTaken] = useState<{ usedBy: string; type: string } | null>(null);
   const [barcodeChecking, setBarcodeChecking] = useState(false);
-  const [scannerFor, setScannerFor] = useState<null | "search" | "form">(null);
+  const [scannerFor, setScannerFor] = useState<null | "search" | "form" | "sku" | "unit-draft" | "unit-edit" | "variant-sku" | "variant-barcode">(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [showBulkPrice, setShowBulkPrice] = useState(false);
   const [bulkCategory, setBulkCategory] = useState("");
@@ -853,8 +854,8 @@ body{font-family:'Courier New',monospace;padding:20px}
               )}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="md:col-span-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="sm:col-span-2">
                 <Label>Name *</Label>
                 <Input placeholder="Product name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </div>
@@ -872,7 +873,15 @@ body{font-family:'Courier New',monospace;padding:20px}
               </Field>
               <Field><Input type="number" step="0.01" placeholder={form.type === "raw_material" ? "Selling Price (0 if not sold)" : "Selling Price *"} value={form.sellingPrice || ""} onChange={(e) => setForm({ ...form, sellingPrice: Number(e.target.value) })} /></Field>
               <Field><Input type="number" step="0.01" placeholder="Cost Price" value={form.costPrice || ""} onChange={(e) => setForm({ ...form, costPrice: Number(e.target.value) })} /></Field>
-              <Field><Input placeholder="SKU" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} /></Field>
+              <Field>
+                <Label>SKU / ALU</Label>
+                <div className="flex gap-2">
+                  <Input placeholder="SKU / ALU" value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })} />
+                  <Button type="button" variant="secondary" size="sm" onClick={() => setScannerFor("sku")} title="Scan barcode with mobile camera to fill SKU / ALU">
+                    <Camera className="w-4 h-4" />
+                  </Button>
+                </div>
+              </Field>
               {typeMeta.hasBarcode && (
               <div>
                 <Label>Barcode</Label>
@@ -897,7 +906,7 @@ body{font-family:'Courier New',monospace;padding:20px}
               </div>
               )}
               {barcodeFound && (
-                <div className="md:col-span-4 bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 rounded-xl px-4 py-3 text-sm text-green-800 dark:text-green-400 flex items-center gap-3">
+                <div className="sm:col-span-2 lg:col-span-3 bg-green-50 dark:bg-green-950/40 border border-green-200 dark:border-green-800 rounded-xl px-4 py-3 text-sm text-green-800 dark:text-green-400 flex items-center gap-3">
                   {barcodeFound.imageUrl && <img src={barcodeFound.imageUrl} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />}
                   <div>
                     <div>Found: <strong>{barcodeFound.name}</strong>{barcodeFound.brand && <span> by {barcodeFound.brand}</span>}{barcodeFound.category && <span> · {barcodeFound.category}</span>}<span className="ml-2 text-xs bg-green-200 dark:bg-green-900 px-1.5 py-0.5 rounded">Form pre-filled from Global Catalog</span></div>
@@ -960,7 +969,7 @@ body{font-family:'Courier New',monospace;padding:20px}
                   disabled={!form.isTaxable || !!form.taxGroupId}
                 />
               </Field>
-              <div className="md:col-span-2">
+              <div className="sm:col-span-2">
                 <Label>Description</Label>
                 <Input placeholder="Optional description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
               </div>
@@ -981,12 +990,12 @@ body{font-family:'Courier New',monospace;padding:20px}
                 <span className="text-xs text-slate-400">(uncheck for tax-exempt)</span>
               </label>
               {!form.isTaxable && (
-                <p className="md:col-span-4 text-xs text-slate-500">
+                <p className="sm:col-span-2 lg:col-span-3 text-xs text-slate-500">
                   This product is marked tax-exempt — no tax will be added in POS or on documents.
                 </p>
               )}
               {typeMeta.allowsWeighted && (
-                <div className="md:col-span-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-700/30 px-4 py-3">
+                <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-700/30 px-4 py-3">
                   <label className="flex items-center gap-2 text-sm font-medium">
                     <input type="checkbox" checked={form.isWeighted} onChange={(e) => setForm({ ...form, isWeighted: e.target.checked })} className="w-4 h-4 accent-sales" />
                     Sold by weight / volume (allow decimal quantities)
@@ -997,9 +1006,9 @@ body{font-family:'Courier New',monospace;padding:20px}
                 </div>
               )}
               {typeMeta.tracksStock && (typeMeta.forceStock || form.trackStock) && (
-                <div className="md:col-span-4 border-t pt-3 mt-1">
+                <div className="sm:col-span-2 lg:col-span-3 border-t pt-3 mt-1">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">Reorder Settings</p>
-                  <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     <div><Label className="text-slate-400">Reorder Level</Label><Input type="number" value={form.reorderLevel || ""} onChange={(e) => setForm({ ...form, reorderLevel: Number(e.target.value) })} /></div>
                     <div><Label className="text-slate-400">Target Stock</Label><Input type="number" value={form.targetStock || ""} onChange={(e) => setForm({ ...form, targetStock: Number(e.target.value) })} /></div>
                     <div><Label className="text-slate-400">Min Order Qty</Label><Input type="number" value={form.minimumOrderQty || ""} onChange={(e) => setForm({ ...form, minimumOrderQty: Number(e.target.value) })} /></div>
@@ -1016,23 +1025,28 @@ body{font-family:'Courier New',monospace;padding:20px}
               )}
               {/* Per-product selling units — saved with the product (add/edit both) */}
               {typeMeta.hasUnits && (
-                <div className="md:col-span-4 border-t pt-3 mt-1">
+                <div className="sm:col-span-2 lg:col-span-3 border-t pt-3 mt-1">
                   <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">Selling Units <span className="normal-case font-normal text-slate-400">(e.g. 1 case = 24 pcs)</span></p>
                   <p className="text-[11px] text-slate-400 mb-2">
                     Base unit sells at the product selling price. Extra units can have their own price — leave price blank to use scale × base price. Give each unit its own barcode (e.g. the case or box barcode) so scanning it in POS adds that unit directly.
                   </p>
                   <div className="space-y-2 mb-2">
                     {productUnits.map((u) => (
-                      <div key={u.id} className="flex items-center gap-2 text-sm flex-wrap">
+                      <div key={u.id} className="flex items-center gap-2 text-sm flex-wrap rounded-xl border border-slate-100 dark:border-slate-700/60 px-2.5 py-2">
                         {unitEditId === u.id ? (
                           <>
-                            <Input className="!w-24" value={unitEdit.name} onChange={(e) => setUnitEdit({ ...unitEdit, name: e.target.value })} placeholder="Name" />
-                            <Input className="!w-16" type="number" step="0.01" value={unitEdit.scale} onChange={(e) => setUnitEdit({ ...unitEdit, scale: Number(e.target.value) })} title="Base units per unit" />
-                            <Input className="!w-24" type="number" step="0.01" min={0} disabled={unitEdit.isBase}
+                            <Input className="!w-36" value={unitEdit.name} onChange={(e) => setUnitEdit({ ...unitEdit, name: e.target.value })} placeholder="Unit name" />
+                            <Input className="!w-24" type="number" step="0.01" min={0} value={unitEdit.scale} onChange={(e) => setUnitEdit({ ...unitEdit, scale: Number(e.target.value) })} placeholder="Scale" title="Base units per unit" />
+                            <Input className="!w-40" type="number" step="0.01" min={0} disabled={unitEdit.isBase}
                               value={unitEdit.price}
                               placeholder={unitEdit.isBase ? "Base price" : `Auto ${((Number(unitEdit.scale) || 1) * form.sellingPrice).toFixed(2)}`}
                               onChange={(e) => setUnitEdit({ ...unitEdit, price: e.target.value })} title="Selling price for this unit" />
-                            <Input className="!w-36" value={unitEdit.barcode} onChange={(e) => setUnitEdit({ ...unitEdit, barcode: e.target.value })} placeholder="Unit barcode (optional)" title="Barcode for this selling unit" />
+                            <div className="flex items-center gap-1 flex-1 min-w-[220px] max-w-[340px]">
+                              <Input className="!w-auto flex-1 min-w-0" value={unitEdit.barcode} onChange={(e) => setUnitEdit({ ...unitEdit, barcode: e.target.value })} placeholder="Unit barcode (optional)" title="Barcode option for this selling unit" />
+                              <Button type="button" variant="secondary" size="xs" onClick={() => setScannerFor("unit-edit")} title="Scan barcode with mobile camera for this selling unit">
+                                <Camera className="w-3.5 h-3.5" />
+                              </Button>
+                            </div>
                             <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitEdit.isBase} onChange={(e) => setUnitEdit({ ...unitEdit, isBase: e.target.checked, ...(e.target.checked ? { price: "" } : {}) })} /> base</label>
                             <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitEdit.isDefault} onChange={(e) => setUnitEdit({ ...unitEdit, isDefault: e.target.checked })} /> POS default</label>
                             <Button size="xs" onClick={() => saveUnitEdit(u.id)}>Save</Button>
@@ -1040,16 +1054,16 @@ body{font-family:'Courier New',monospace;padding:20px}
                           </>
                         ) : (
                           <>
-                            <span className="font-medium w-24 truncate">{u.name}</span>
-                            <span className="text-slate-500 dark:text-slate-400 w-20">× {u.scale}</span>
-                            <span className="text-xs text-slate-600 dark:text-slate-300 w-32">
+                            <span className="font-medium w-32 truncate" title={u.name}>{u.name}</span>
+                            <span className="text-slate-500 dark:text-slate-400 w-20 whitespace-nowrap">× {u.scale}</span>
+                            <span className="text-xs text-slate-600 dark:text-slate-300 w-48 whitespace-nowrap">
                               {u.isBase
                                 ? "Base price"
                                 : u.price != null
-                                  ? `Price MVR ${Number(u.price).toFixed(2)}`
-                                  : `Auto MVR ${(u.scale * form.sellingPrice).toFixed(2)}`}
+                                  ? `Price ${formatCurrency(Number(u.price))}`
+                                  : `Auto ${formatCurrency(u.scale * form.sellingPrice)}`}
                             </span>
-                            <span className="text-xs font-mono text-slate-500 dark:text-slate-400 w-36 truncate" title={u.barcode || ""}>
+                            <span className="text-xs font-mono text-slate-500 dark:text-slate-400 flex-1 min-w-[180px] truncate" title={u.barcode || ""}>
                               {u.barcode ? `Barcode ${u.barcode}` : "No barcode"}
                             </span>
                             {u.isBase && <Badge variant="neutral">base</Badge>}
@@ -1063,13 +1077,18 @@ body{font-family:'Courier New',monospace;padding:20px}
                     {productUnits.length === 0 && <p className="text-xs text-slate-400">No units defined — the product sells in single {form.unitId ? "base units" : "pieces"}.</p>}
                   </div>
                   <div className="flex items-center gap-2 text-sm flex-wrap">
-                    <Input className="!w-24" value={unitDraft.name} onChange={(e) => setUnitDraft({ ...unitDraft, name: e.target.value })} placeholder="New unit name" />
-                    <Input className="!w-16" type="number" step="0.01" value={unitDraft.scale} onChange={(e) => setUnitDraft({ ...unitDraft, scale: Number(e.target.value) })} title="Base units per unit" />
-                    <Input className="!w-24" type="number" step="0.01" min={0} disabled={unitDraft.isBase}
+                    <Input className="!w-36" value={unitDraft.name} onChange={(e) => setUnitDraft({ ...unitDraft, name: e.target.value })} placeholder="New unit name" />
+                    <Input className="!w-24" type="number" step="0.01" min={0} value={unitDraft.scale} onChange={(e) => setUnitDraft({ ...unitDraft, scale: Number(e.target.value) })} placeholder="Scale" title="Base units per unit" />
+                    <Input className="!w-40" type="number" step="0.01" min={0} disabled={unitDraft.isBase}
                       value={unitDraft.price}
                       placeholder={unitDraft.isBase ? "Base price" : `Auto ${((Number(unitDraft.scale) || 1) * form.sellingPrice).toFixed(2)}`}
                       onChange={(e) => setUnitDraft({ ...unitDraft, price: e.target.value })} title="Selling price for this unit" />
-                    <Input className="!w-36" value={unitDraft.barcode} onChange={(e) => setUnitDraft({ ...unitDraft, barcode: e.target.value })} placeholder="Barcode (optional)" title="Barcode for this selling unit" />
+                    <div className="flex items-center gap-1 flex-1 min-w-[220px] max-w-[340px]">
+                      <Input className="!w-auto flex-1 min-w-0" value={unitDraft.barcode} onChange={(e) => setUnitDraft({ ...unitDraft, barcode: e.target.value })} placeholder="Unit barcode (optional)" title="Barcode option for this selling unit" />
+                      <Button type="button" variant="secondary" size="xs" onClick={() => setScannerFor("unit-draft")} title="Scan barcode with mobile camera for this selling unit">
+                        <Camera className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
                     <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitDraft.isBase} onChange={(e) => setUnitDraft({ ...unitDraft, isBase: e.target.checked, ...(e.target.checked ? { price: "" } : {}) })} /> base</label>
                     <label className="flex items-center gap-1 text-xs"><input type="checkbox" className="w-3.5 h-3.5 accent-sales" checked={unitDraft.isDefault} onChange={(e) => setUnitDraft({ ...unitDraft, isDefault: e.target.checked })} /> POS default</label>
                     <Button size="xs" onClick={addUnit}>Add unit</Button>
@@ -1086,7 +1105,7 @@ body{font-family:'Courier New',monospace;padding:20px}
                   ))}
                 </div>
               </div>
-              <div className="md:col-span-2">
+              <div className="sm:col-span-2">
                 <Label>Product Image</Label>
                 <div className="flex items-center gap-3">
                   {form.image && <img src={assetUrl(form.image)} alt="" className="w-16 h-16 rounded-lg object-cover border" />}
@@ -1398,7 +1417,13 @@ body{font-family:'Courier New',monospace;padding:20px}
 
       <BarcodeScannerModal
         open={!!scannerFor}
-        title={scannerFor === "form" ? "Scan Barcode for Product" : "Scan Barcode to Search Products"}
+        title={
+          scannerFor === "form" ? "Scan Barcode for Product"
+          : scannerFor === "sku" ? "Scan Barcode for SKU / ALU"
+          : scannerFor === "unit-draft" || scannerFor === "unit-edit" ? "Scan Barcode for Selling Unit"
+          : scannerFor === "variant-sku" || scannerFor === "variant-barcode" ? "Scan Barcode for Variant"
+          : "Scan Barcode to Search Products"
+        }
         onClose={() => setScannerFor(null)}
         onDetected={(rawCode) => {
           const code = rawCode.trim();
@@ -1407,6 +1432,29 @@ body{font-family:'Courier New',monospace;padding:20px}
           if (target === "form") {
             setForm((prev) => ({ ...prev, barcode: code }));
             handleBarcodeLookup(code);
+            return;
+          }
+          if (target === "sku") {
+            setForm((prev) => ({ ...prev, sku: code }));
+            toast("SKU / ALU filled from scanned barcode", "success");
+            return;
+          }
+          if (target === "unit-draft") {
+            setUnitDraft((prev) => ({ ...prev, barcode: code }));
+            toast("Selling unit barcode scanned", "success");
+            return;
+          }
+          if (target === "unit-edit") {
+            setUnitEdit((prev) => ({ ...prev, barcode: code }));
+            toast("Selling unit barcode scanned", "success");
+            return;
+          }
+          if (target === "variant-sku") {
+            setVForm((prev) => ({ ...prev, sku: code }));
+            return;
+          }
+          if (target === "variant-barcode") {
+            setVForm((prev) => ({ ...prev, barcode: code }));
             return;
           }
           setSearch(code);
@@ -1435,10 +1483,20 @@ body{font-family:'Courier New',monospace;padding:20px}
       >
         <div className="flex flex-wrap gap-2 mb-4">
           <Input placeholder="Name" value={vForm.name} onChange={(e) => setVForm({ ...vForm, name: e.target.value })} className="flex-1 min-w-[120px]" />
-          <Input placeholder="SKU" value={vForm.sku} onChange={(e) => setVForm({ ...vForm, sku: e.target.value })} className="w-24" />
-          <Input placeholder="Barcode" value={vForm.barcode} onChange={(e) => setVForm({ ...vForm, barcode: e.target.value })} className="w-24" />
-          <Input type="number" placeholder="Price adj." value={vForm.priceAdjustment || ""} onChange={(e) => setVForm({ ...vForm, priceAdjustment: Number(e.target.value) })} className="w-24" />
-          <Input type="number" placeholder="Stock" value={vForm.stock || ""} onChange={(e) => setVForm({ ...vForm, stock: Number(e.target.value) })} className="w-20" />
+          <div className="flex items-center gap-1">
+            <Input placeholder="SKU / ALU" value={vForm.sku} onChange={(e) => setVForm({ ...vForm, sku: e.target.value })} className="!w-32" />
+            <Button type="button" variant="secondary" size="sm" onClick={() => setScannerFor("variant-sku")} title="Scan barcode with mobile camera for variant SKU">
+              <Camera className="w-4 h-4" />
+            </Button>
+          </div>
+          <div className="flex items-center gap-1">
+            <Input placeholder="Barcode" value={vForm.barcode} onChange={(e) => setVForm({ ...vForm, barcode: e.target.value })} className="!w-40" />
+            <Button type="button" variant="secondary" size="sm" onClick={() => setScannerFor("variant-barcode")} title="Scan barcode with mobile camera for variant barcode">
+              <Camera className="w-4 h-4" />
+            </Button>
+          </div>
+          <Input type="number" step="0.01" placeholder="Price adj." value={vForm.priceAdjustment || ""} onChange={(e) => setVForm({ ...vForm, priceAdjustment: Number(e.target.value) })} className="!w-32" />
+          <Input type="number" step="1" placeholder="Stock" value={vForm.stock || ""} onChange={(e) => setVForm({ ...vForm, stock: Number(e.target.value) })} className="!w-32" />
           <Button onClick={saveVariant} size="sm">
             {editVariant ? "Update" : "Add"}
           </Button>

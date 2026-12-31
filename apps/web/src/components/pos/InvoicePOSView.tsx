@@ -248,8 +248,6 @@ export default function InvoicePOSView({ pos, mode = "retail" }: { pos: PosState
       setShowNewCustomer(false);
       setNewCustomer({ name: "", phone: "" });
       setCustomerSearch("");
-    } else {
-      toast("Failed to add customer", "error");
     }
   };
 
@@ -591,8 +589,26 @@ export default function InvoicePOSView({ pos, mode = "retail" }: { pos: PosState
           </div>
         }>
         <div className="space-y-3">
-          <div><label className="text-sm text-slate-500">Name *</label><Input value={newCustomer.name} onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })} autoFocus /></div>
-          <div><label className="text-sm text-slate-500">Mobile (optional)</label><Input value={newCustomer.phone} onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })} /></div>
+          <div>
+            <label className="text-sm text-slate-500 dark:text-slate-400">Name *</label>
+            <Input
+              value={newCustomer.name}
+              onChange={(e) => setNewCustomer({ ...newCustomer, name: e.target.value })}
+              onKeyDown={(e) => { if (e.key === "Enter" && !addingCustomer && newCustomer.name.trim()) { e.preventDefault(); quickAddCustomer(); } }}
+              placeholder="Customer name"
+              autoFocus
+            />
+          </div>
+          <div>
+            <label className="text-sm text-slate-500 dark:text-slate-400">Mobile (optional)</label>
+            <Input
+              type="tel"
+              value={newCustomer.phone}
+              onChange={(e) => setNewCustomer({ ...newCustomer, phone: e.target.value })}
+              onKeyDown={(e) => { if (e.key === "Enter" && !addingCustomer && newCustomer.name.trim()) { e.preventDefault(); quickAddCustomer(); } }}
+              placeholder="Phone number"
+            />
+          </div>
         </div>
       </Modal>
 

@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { Camera } from "lucide-react";
 import { api, uploadFile } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { Button, Input, Label, Modal } from "@/components/ui";
+import BarcodeScannerModal from "@/components/BarcodeScannerModal";
 import { formatCurrency } from "@/lib/currency";
 
 interface ProductOption {
@@ -104,6 +106,7 @@ export default function ReceiveStockWizard({ open, onClose, onCompleted, initial
   const [submitting, setSubmitting] = useState(false);
   const [confirmKey, setConfirmKey] = useState(() => `rcv-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   const [openProductDropdown, setOpenProductDropdown] = useState<Record<string, boolean>>({});
+  const [scannerTarget, setScannerTarget] = useState<{ key: string; field: "sku" | "barcode" } | null>(null);
   const [productSearch, setProductSearch] = useState<Record<string, string>>({});
   const [uploadingLine, setUploadingLine] = useState<string | null>(null);
   const [stepError, setStepError] = useState("");
@@ -419,6 +422,7 @@ export default function ReceiveStockWizard({ open, onClose, onCompleted, initial
   };
 
   return (
+    <>
     <Modal
       open={open}
       onClose={() => { if (!submitting) onClose(); }}
@@ -597,8 +601,24 @@ export default function ReceiveStockWizard({ open, onClose, onCompleted, initial
                       {line.createNewProduct ? (
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
                           <div className="md:col-span-2"><Label className="text-xs">Product name *</Label><Input value={line.newProduct.name} onChange={(e) => updateNewProduct(key, { name: e.target.value })} /></div>
-                          <div><Label className="text-xs">SKU</Label><Input value={line.newProduct.sku} onChange={(e) => updateNewProduct(key, { sku: e.target.value })} /></div>
-                          <div><Label className="text-xs">Barcode</Label><Input value={line.newProduct.barcode} onChange={(e) => updateNewProduct(key, { barcode: e.target.value })} /></div>
+                          <div>
+                            <Label className="text-xs">SKU / ALU</Label>
+                            <div className="flex gap-1.5">
+                              <Input value={line.newProduct.sku} onChange={(e) => updateNewProduct(key, { sku: e.target.value })} />
+                              <Button type="button" variant="secondary" size="sm" onClick={() => setScannerTarget({ key, field: "sku" })} title="Scan barcode with mobile camera for SKU / ALU">
+                                <Camera className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          </div>
+                          <div>
+                            <Label className="text-xs">Barcode</Label>
+                            <div className="flex gap-1.5">
+                              <Input value={line.newProduct.barcode} onChange={(e) => updateNewProduct(key, { barcode: e.target.value })} />
+                              <Button type="button" variant="secondary" size="sm" onClick={() => setScannerTarget({ key, field: "barcode" })} title="Scan barcode with mobile camera">
+                                <Camera className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          </div>
                           <div>
                             <Label className="text-xs">Category</Label>
                             <select value={line.newProduct.categoryId} onChange={(e) => updateNewProduct(key, { categoryId: e.target.value })} className="w-full h-10 px-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm">
@@ -902,5 +922,19 @@ export default function ReceiveStockWizard({ open, onClose, onCompleted, initial
         )}
       </div>
     </Modal>
+    <BarcodeScannerModal
+      open={!!scannerTarget}
+      title={scannerTarget?.field === "sku" ? "Scan Barcode for SKU / ALU" : "Scan Barcode for Product"}
+      onClose={() => setScannerTarget(null)}
+      onDetected={(rawCode) => {
+        const code = rawCode.trim();
+        const target = scannerTarget;
+        setScannerTarget(null);
+        if (!target) return;
+        updateNewProduct(target.key, target.field === "sku" ? { sku: code } : { barcode: code });
+        toast(target.field === "sku" ? "SKU / ALU filled from scanned barcode" : "Barcode scanned", "success");
+      }}
+    />
+    </>
   );
 }

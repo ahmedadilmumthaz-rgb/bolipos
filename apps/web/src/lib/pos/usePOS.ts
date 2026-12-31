@@ -881,16 +881,27 @@ export function usePOS() {
   };
 
   const quickAddCustomer = useCallback(async (name: string, phone?: string) => {
-    try {
-      const created = await api.post<any>("/customers", { name, phone, creditLimit: 0 });
-      setCustomers((prev) => [created, ...prev]);
-      setSelectedCustomer(created);
-      setCustomerSearch(name);
-      return true;
-    } catch {
+    const cleanName = name.trim();
+    if (!cleanName) {
+      toast("Customer name is required", "error");
       return false;
     }
-  }, []);
+    try {
+      const created = await api.post<any>("/customers", {
+        name: cleanName,
+        phone: phone?.trim() || null,
+        creditLimit: 0,
+      });
+      setCustomers((prev) => [created, ...prev]);
+      setSelectedCustomer(created);
+      setCustomerSearch(cleanName);
+      toast("Customer added", "success");
+      return true;
+    } catch (err: any) {
+      toast(err?.message || "Failed to add customer", "error");
+      return false;
+    }
+  }, [toast]);
 
   return {
     products,

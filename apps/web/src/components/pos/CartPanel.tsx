@@ -95,7 +95,7 @@ export default function CartPanel({
   const [qaLoading, setQaLoading] = useState(false);
 
   const handleQuickAdd = async () => {
-    if (!qaName.trim()) return;
+    if (!qaName.trim() || qaLoading) return;
     setQaLoading(true);
     const ok = await onQuickAddCustomer(qaName.trim(), qaPhone.trim() || undefined);
     setQaLoading(false);
@@ -220,8 +220,9 @@ export default function CartPanel({
         >
           <div className="space-y-3">
             <div>
-              <label className="text-sm text-slate-500 dark:text-slate-400">Name</label>
+              <label className="text-sm text-slate-500 dark:text-slate-400">Name *</label>
               <Input type="text" value={qaName} onChange={(e) => setQaName(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !qaLoading && qaName.trim()) { e.preventDefault(); handleQuickAdd(); } }}
                 placeholder="Customer name"
                 className="mt-1 focus:ring-success"
                 autoFocus
@@ -229,7 +230,8 @@ export default function CartPanel({
             </div>
             <div>
               <label className="text-sm text-slate-500 dark:text-slate-400">Phone (optional)</label>
-              <Input type="text" value={qaPhone} onChange={(e) => setQaPhone(e.target.value)}
+              <Input type="tel" value={qaPhone} onChange={(e) => setQaPhone(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && !qaLoading && qaName.trim()) { e.preventDefault(); handleQuickAdd(); } }}
                 placeholder="Phone number"
                 className="mt-1 focus:ring-success"
               />
