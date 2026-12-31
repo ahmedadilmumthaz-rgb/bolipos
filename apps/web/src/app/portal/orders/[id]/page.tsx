@@ -2,24 +2,35 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { portalApi } from "@/store/portal-auth";
+import { portalApi, portalBlobUrl } from "@/store/portal-auth";
 import { Card, CardBody, Button, Badge, Input, Label, Textarea } from "@/components/ui";
 
 interface OrderDetail {
   id: string;
   poNumber: string;
   status: string;
+  paymentStatus?: string;
+  paidAmount?: number;
   total: number;
   subtotal: number;
   tax: number;
   notes?: string | null;
   createdAt: string;
   rejectionReason?: string | null;
-  items: { id: string; quantity: number; receivedQuantity: number; unitCost: number; totalCost: number; product?: { name: string; sku?: string } }[];
+  deliveryAddress?: string | null;
+  boatName?: string | null;
+  island?: string | null;
+  islandCode?: string | null;
+  contactNumber?: string | null;
+  packageLabel?: string | null;
+  packageInstructions?: string | null;
+  items: { id: string; quantity: number; receivedQuantity: number; unitCost: number; totalCost: number; productId?: string | null; productName?: string | null; product?: { name: string; sku?: string } | null; unitName?: string | null; purchaseUnit?: string | null; conversionFactor?: number }[];
   outlet?: { id: string; name: string } | null;
   messages?: any[];
   deliveries?: any[];
   invoices?: any[];
+  payments?: any[];
+  goodsReceipts?: any[];
 }
 
 const STATUS_MAP: Record<string, { label: string; variant: any }> = {
@@ -112,8 +123,8 @@ export default function PortalOrderDetailPage() {
             <tbody>
               {order.items.map((i) => (
                 <tr key={i.id} className="border-b border-slate-100 dark:border-slate-800 last:border-0">
-                  <td className="px-5 py-3 text-slate-800 dark:text-slate-100">{i.product?.name || "—"}</td>
-                  <td className="px-5 py-3 text-right text-slate-600 dark:text-slate-300">{i.quantity}</td>
+                  <td className="px-5 py-3 text-slate-800 dark:text-slate-100">{i.product?.name || i.productName || "—"}</td>
+                  <td className="px-5 py-3 text-right text-slate-600 dark:text-slate-300">{i.quantity}{i.purchaseUnit ? ` ${i.purchaseUnit}` : ""}</td>
                   <td className="px-5 py-3 text-right text-slate-600 dark:text-slate-300">{i.receivedQuantity}</td>
                   <td className="px-5 py-3 text-right text-slate-600 dark:text-slate-300">{i.unitCost.toLocaleString()}</td>
                   <td className="px-5 py-3 text-right font-medium text-slate-800 dark:text-slate-100">{i.totalCost.toLocaleString()}</td>
@@ -140,6 +151,17 @@ export default function PortalOrderDetailPage() {
         </CardBody>
       </Card>
 
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <Badge variant={order.paymentStatus === "paid" ? "success" : order.paymentStatus === "partial" ? "warning" : order.paymentStatus === "overpaid" ? "danger" : "neutral"}>
+          Payment: {order.paymentStatus || "unpaid"}
+        </Badge>
+        {order.paidAmount ? <span className="text-slate-500">{order.paidAmount.toLocaleString()} paid of {order.total.toLocaleString()}</span> : null}
+      </div>
+      {(order.deliveryAddress || order.boatName || order.island || order.packageLabel) && (
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          <b>Delivery:</b> {[order.deliveryAddress, order.boatName, order.island, order.islandCode, order.contactNumber, order.packageLabel].filter(Boolean).join(" · ")}
+        </p>
+      )}
       {order.notes && (
         <p className="text-sm text-slate-500 dark:text-slate-400">
           <b>Buyer note:</b> {order.notes}
@@ -176,13 +198,43 @@ export default function PortalOrderDetailPage() {
       )}
 
       <div className="grid sm:grid-cols-2 gap-4">
+        {order.payments && order.payments.length > 0 && (
+          <Card>
+            <CardBody className="p-5">
+              <h3 className="font-semibold text-slate-800 dark:text-slate-100 mb-2">Payments &amp; slips</h3>
+              {order.payments.map((p: any) => (
+                <div key={p.id} className="text-sm text-slate-600 dark:text-slate-300 py-2 border-b border-slate-100 dark:border-slate-800 last:border-0 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    {p.paymentNumber || "Payment"} · {p.amount.toLocaleString()} {p.currency || "MVR"} · {p.method}
+                    {p.reference ? ` · ${p.reference}` : ""} · {p.paymentDate ? new Date(p.paymentDate).toLocaleDateString() : ""}
+                    {p.notes ? ` · ${p.notes}` : ""}
+                  </span>
+                  {p.slipUrl && (
+                    <Button size="sm" variant="secondary" onClick={async () => {
+                      try { const url = await portalBlobUrl(`/portal/payments/${p.id}/slip`); window.open(url, "_blank", "noopener,noreferrer"); }
+                      catch { setError("Unable to open payment slip"); }
+                    }}>View slip</Button>
+                  )}
+                </div>
+              ))}
+            </CardBody>
+          </Card>
+        )}
         {order.deliveries && order.deliveries.length > 0 && (
           <Card>
             <CardBody className="p-5">
-              <h3 className="font-semibold text-slate-800 dark:text-slate-100 mb-2">Deliveries</h3>
+              <h3 className="font-semibold text-slate-800 dark:text-slate-100 mb-2">Shipments &amp; vessel arrangements</h3>
               {order.deliveries.map((d: any) => (
-                <div key={d.id} className="text-sm text-slate-600 dark:text-slate-300 py-1 border-b border-slate-100 dark:border-slate-800 last:border-0">
-                  {d.status} {d.deliveryDate ? `· ETA ${new Date(d.deliveryDate).toLocaleDateString()}` : ""}
+                <div key={d.id} className="text-sm text-slate-600 dark:text-slate-300 py-2 border-b border-slate-100 dark:border-slate-800 last:border-0">
+                  <p><b>{d.shipmentRef || "Shipment"}</b> · {String(d.status || "").replace(/_/g, " ")}</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Vessel: {d.vesselName || "—"}
+                    {d.loadingDate ? ` · Loading ${new Date(d.loadingDate).toLocaleDateString()}` : ""}
+                    {d.deliveryDate ? ` · ETA ${new Date(d.deliveryDate).toLocaleDateString()}` : ""}
+                    {d.arrivedAt ? ` · Arrived ${new Date(d.arrivedAt).toLocaleDateString()}` : ""}
+                    {d.collectedAt ? ` · Collected ${new Date(d.collectedAt).toLocaleDateString()}` : ""}
+                  </p>
+                  {(d.loadingInstructions || d.note) && <p className="text-xs text-slate-500 mt-0.5">{[d.loadingInstructions, d.note].filter(Boolean).join(" · ")}</p>}
                 </div>
               ))}
             </CardBody>
@@ -194,7 +246,20 @@ export default function PortalOrderDetailPage() {
               <h3 className="font-semibold text-slate-800 dark:text-slate-100 mb-2">Invoices</h3>
               {order.invoices.map((inv: any) => (
                 <div key={inv.id} className="text-sm text-slate-600 dark:text-slate-300 py-1 border-b border-slate-100 dark:border-slate-800 last:border-0">
-                  {inv.invoiceNumber} · {inv.status} · {inv.amount.toLocaleString()}
+                  {inv.invoiceNumber} · {inv.status} · {inv.amount.toLocaleString()} · payment {inv.paymentStatus || "unpaid"}
+                  {inv.rejectionReason ? <span className="text-red-500"> · {inv.rejectionReason}</span> : null}
+                </div>
+              ))}
+            </CardBody>
+          </Card>
+        )}
+        {order.goodsReceipts && order.goodsReceipts.length > 0 && (
+          <Card>
+            <CardBody className="p-5">
+              <h3 className="font-semibold text-slate-800 dark:text-slate-100 mb-2">Buyer receiving status</h3>
+              {order.goodsReceipts.map((r: any) => (
+                <div key={r.id} className="text-sm text-slate-600 dark:text-slate-300 py-1 border-b border-slate-100 dark:border-slate-800 last:border-0">
+                  {r.receiptNumber} · {new Date(r.createdAt).toLocaleDateString()} · {(r.items || []).map((i: any) => `${i.productName || "Item"} accepted ${i.acceptedQuantity ?? 0}${i.damagedQuantity ? `, damaged ${i.damagedQuantity}` : ""}${i.missingQuantity ? `, missing ${i.missingQuantity}` : ""}`).join("; ")}
                 </div>
               ))}
             </CardBody>

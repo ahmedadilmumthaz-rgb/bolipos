@@ -29,6 +29,7 @@ export class UpdateSettingsDto {
   @IsOptional() @IsString() quickCashAmounts?: string;
   // Taxes
   @IsOptional() @IsBoolean() taxInclusivePricing?: boolean;
+  @IsOptional() @IsBoolean() gstRecoverable?: boolean;
   // POS extras (frontend form)
   @IsOptional() @IsString() defaultPrinter?: string;
   @IsOptional() @IsString() taxName?: string;

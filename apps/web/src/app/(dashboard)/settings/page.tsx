@@ -48,6 +48,7 @@ const settingsSchema = z.object({
   salesTargets: z.string().optional(),
   // Taxes
   taxInclusivePricing: z.coerce.boolean().optional(),
+  gstRecoverable: z.coerce.boolean().optional(),
   // Documents
   invoicePrefix: z.string().optional(),
   invoiceNextNumber: z.coerce.number().optional(),
@@ -185,7 +186,7 @@ export default function SettingsPage() {
       defaultPrinter: "", gstRate: 0, gstRegNo: "", taxName: "GST",
       reservationBufferMin: 30, noShowGraceMin: 30, defaultGuestCount: 2,
       taxCalculationMode: "per_transaction", maxDiscountPercent: 100, roundingMode: "none",
-      requireCustomer: false, taxInclusivePricing: false, defaultPrepMinutes: 15, autoRouteToStation: true,
+      requireCustomer: false, taxInclusivePricing: false, gstRecoverable: false, defaultPrepMinutes: 15, autoRouteToStation: true,
       openingHour: "11:00", closingHour: "23:00",
       invoicePrefix: "INV-", invoiceNextNumber: 1, quotePrefix: "QTE-", quoteNextNumber: 1, defaultTerms: "", publicNotes: "", documentFooter: "", documentShowLogo: true, documentShowWatermark: true, documentShowAmountWords: true, documentShowQR: true, documentShowTaxBreakdown: true,
     },
@@ -699,6 +700,20 @@ export default function SettingsPage() {
                       {watch("taxInclusivePricing")
                         ? "Tax is extracted from the item price (e.g. price 108 at 8% = 100 + 8 tax). The total stays the same."
                         : "Tax is added on top of the item price (e.g. price 100 at 8% = 100 + 8 tax = 108 total)."}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-4 py-3 border-t border-slate-100 dark:border-slate-700">
+                  <label className="text-sm text-slate-500 w-40 shrink-0 pt-0.5">Input GST Recoverable</label>
+                  <div>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input type="checkbox" {...register("gstRecoverable")} className="w-4 h-4 text-sales rounded" />
+                      <span className="text-sm">GST paid on purchases is recoverable</span>
+                    </label>
+                    <p className="text-xs text-slate-400 mt-1">
+                      {watch("gstRecoverable")
+                        ? "Recoverable GST is tracked separately and excluded from landed inventory cost."
+                        : "Non-recoverable GST is included in landed inventory cost (default for most small shops)."}
                     </p>
                   </div>
                 </div>

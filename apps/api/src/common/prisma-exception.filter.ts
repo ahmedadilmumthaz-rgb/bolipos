@@ -2,23 +2,34 @@ import {
   ArgumentsHost,
   Catch,
   ExceptionFilter,
+  HttpException,
   HttpStatus,
   Logger,
 } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
 import { Response } from "express";
 
 /**
  * Turns raw Prisma errors into actionable HTTP responses instead of generic
  * 500s. In particular P2022 (missing column) usually means pending migrations.
+ * Also catches all other exceptions so Nest HTTP errors (401/400/403…) are
+ * preserved when this global filter is installed.
  */
-@Catch(Prisma.PrismaClientKnownRequestError)
+@Catch()
 export class PrismaExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger("PrismaExceptionFilter");
 
-  catch(exception: Prisma.PrismaClientKnownRequestError, host: ArgumentsHost) {
+  catch(exception: any, host: ArgumentsHost) {
     const res = host.switchToHttp().getResponse<Response>();
-    const code = exception.code;
+    if (typeof exception?.getStatus === "function") {
+      const status = exception.getStatus();
+      const body = typeof exception.getResponse === "function" ? exception.getResponse() : exception.message;
+      return res.status(status).json(
+        typeof body === "string"
+          ? { statusCode: status, message: body }
+          : { statusCode: status, ...(body as any) },
+      );
+    }
+    const code = exception?.code;
 
     if (code === "P2022") {
       this.logger.error(`Schema out of date: ${exception.message}`);

@@ -82,10 +82,10 @@ export default function RfqsPage() {
     try {
       const [s, p] = await Promise.all([
         api.get<Supplier[]>("/suppliers"),
-        api.get<Product[]>("/products?limit=200"),
+        api.get<Product[]>("/products/pos"),
       ]);
       setSuppliers(s);
-      setProducts(p);
+      setProducts(Array.isArray(p) ? p : []);
     } catch { /* non-blocking */ }
   };
 
@@ -125,9 +125,9 @@ export default function RfqsPage() {
       setEditingId(id);
       setShowCreate(true);
       if (suppliers.length === 0 || products.length === 0) {
-        const [s, p] = await Promise.all([api.get<Supplier[]>("/suppliers"), api.get<Product[]>("/products?limit=200")]);
+        const [s, p] = await Promise.all([api.get<Supplier[]>("/suppliers"), api.get<Product[]>("/products/pos")]);
         setSuppliers(s);
-        setProducts(p);
+        setProducts(Array.isArray(p) ? p : []);
       }
     } catch (err) {
       toast(err instanceof Error ? err.message : "Failed to load RFQ", "error");

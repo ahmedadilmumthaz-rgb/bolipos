@@ -150,8 +150,10 @@ export class PurchasingAdvisorProvider {
     });
     const productSuppliers = new Map<string, Set<string>>();
     for (const it of poItemsAll) {
-      if (!productSuppliers.has(it.productId)) productSuppliers.set(it.productId, new Set());
-      productSuppliers.get(it.productId)!.add(it.purchaseOrder.supplierId);
+      const pid = it.productId;
+      if (!pid) continue;
+      if (!productSuppliers.has(pid)) productSuppliers.set(pid, new Set());
+      productSuppliers.get(pid)!.add(it.purchaseOrder.supplierId);
     }
     const soleSourceCount = new Map<string, number>();
     const soleSourceProducts = new Map<string, string[]>();
@@ -169,6 +171,7 @@ export class PurchasingAdvisorProvider {
     const curCosts = new Map<string, { total: number; qty: number }>();
     for (const po of pos) {
       for (const it of po.items) {
+        if (!it.productId) continue;
         const c = curCosts.get(it.productId) || { total: 0, qty: 0 };
         c.total += it.unitCost * it.quantity;
         c.qty += it.quantity;
@@ -177,6 +180,7 @@ export class PurchasingAdvisorProvider {
     }
     const prevCosts = new Map<string, { total: number; qty: number }>();
     for (const it of poItemsPrev) {
+      if (!it.productId) continue;
       const c = prevCosts.get(it.productId) || { total: 0, qty: 0 };
       c.total += it.unitCost * it.quantity;
       c.qty += it.quantity;

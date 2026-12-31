@@ -93,6 +93,7 @@ export class ReplenishmentService {
     const lastCost = new Map<string, number>();
     const costSum = new Map<string, { total: number; qty: number }>();
     for (const it of poItems) {
+      if (!it.productId) continue;
       const c = costSum.get(it.productId) || { total: 0, qty: 0 };
       c.total += it.unitCost * it.quantity;
       c.qty += it.quantity;
@@ -415,6 +416,7 @@ export class ReplenishmentService {
     });
     const costSum = new Map<string, { total: number; qty: number }>();
     for (const it of poItems) {
+      if (!it.productId) continue;
       const c = costSum.get(it.productId) || { total: 0, qty: 0 };
       c.total += it.unitCost * it.quantity;
       c.qty += it.quantity;

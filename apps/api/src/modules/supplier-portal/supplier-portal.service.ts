@@ -128,16 +128,30 @@ export class SupplierPortalService {
 
   async orderDetail(tenantId: string, supplierId: string, poId: string) {
     const po = await this.assertOwnPO(tenantId, supplierId, poId);
-    const [messages, deliveries, invoices] = await Promise.all([
+    const [messages, deliveries, invoices, payments, goodsReceipts] = await Promise.all([
       this.prisma.supplierMessage.findMany({
         where: { tenantId, purchaseOrderId: poId },
         include: { attachments: true },
         orderBy: { createdAt: "asc" },
       }),
-      this.prisma.supplierDelivery.findMany({ where: { tenantId, purchaseOrderId: poId }, orderBy: { createdAt: "desc" } }),
-      this.prisma.supplierInvoice.findMany({ where: { tenantId, purchaseOrderId: poId }, orderBy: { createdAt: "desc" } }),
+      this.prisma.supplierDelivery.findMany({ where: { tenantId, purchaseOrderId: poId }, include: { items: true }, orderBy: { createdAt: "desc" } }),
+      this.prisma.supplierInvoice.findMany({ where: { tenantId, purchaseOrderId: poId }, include: { payments: true }, orderBy: { createdAt: "desc" } }),
+      this.prisma.purchaseOrderPayment.findMany({
+        where: { purchaseOrderId: poId, tenantId },
+        select: { id: true, paymentNumber: true, amount: true, currency: true, method: true, reference: true, paymentDate: true, slipUrl: true, slipOriginalName: true, notes: true, supplierInvoiceId: true },
+        orderBy: { paymentDate: "desc" },
+      }),
+      this.prisma.goodsReceipt.findMany({
+        where: { purchaseOrderId: poId, tenantId },
+        select: { id: true, receiptNumber: true, createdAt: true, status: true, items: { select: { productName: true, acceptedQuantity: true, damagedQuantity: true, missingQuantity: true, rejectedQuantity: true } } },
+      }),
     ]);
-    return { ...po, messages, deliveries, invoices };
+    const mappedInvoices = invoices.map((inv) => {
+      const paid = round2((inv.payments || []).reduce((s, p) => s + p.amount, 0));
+      const paymentStatus = paid <= 0 ? "unpaid" : paid > inv.amount + 0.005 ? "overpaid" : paid >= inv.amount - 0.005 ? "paid" : "partial";
+      return { ...inv, paidAmount: paid, outstandingAmount: Math.max(0, round2(inv.amount - paid)), paymentStatus };
+    });
+    return { ...po, messages, deliveries, invoices: mappedInvoices, payments, goodsReceipts };
   }
 
   async acknowledgePO(tenantId: string, supplierId: string, poId: string) {
@@ -233,44 +247,97 @@ export class SupplierPortalService {
   async deliveries(tenantId: string, supplierId: string) {
     return this.prisma.supplierDelivery.findMany({
       where: { tenantId, supplierId },
-      include: { purchaseOrder: { select: { poNumber: true, total: true, outlet: { select: { name: true } } } } },
+      include: {
+        purchaseOrder: { select: { id: true, poNumber: true, total: true, paymentStatus: true, outlet: { select: { name: true } } } },
+        items: { include: { product: { select: { id: true, name: true } } } },
+      },
       orderBy: { createdAt: "desc" },
     });
   }
 
-  async confirmDelivery(tenantId: string, supplierId: string, data: { purchaseOrderId: string; deliveryDate?: string; note?: string }) {
+  async confirmDelivery(tenantId: string, supplierId: string, data: any) {
     if (!data.purchaseOrderId) throw new BadRequestException("Purchase order is required");
-    await this.assertOwnPO(tenantId, supplierId, data.purchaseOrderId);
+    const po = await this.assertOwnPO(tenantId, supplierId, data.purchaseOrderId);
+    const items = Array.isArray(data.items) ? data.items : [];
+    for (const item of items) {
+      if (item.purchaseOrderItemId && !po.items.some((p: any) => p.id === item.purchaseOrderItemId)) {
+        throw new BadRequestException("Shipment item does not belong to this purchase order");
+      }
+    }
     return this.prisma.supplierDelivery.create({
       data: {
         tenantId,
         supplierId,
         purchaseOrderId: data.purchaseOrderId,
-        status: "confirmed",
-        deliveryDate: data.deliveryDate ? new Date(data.deliveryDate) : null,
-        note: data.note,
+        shipmentRef: data.shipmentRef || null,
+        status: data.status && ["draft", "loading_arranged", "confirmed"].includes(data.status) ? data.status : "confirmed",
+        deliveryDate: (data.expectedArrivalDate || data.deliveryDate) ? new Date(data.expectedArrivalDate || data.deliveryDate) : null,
+        loadingDate: data.loadingDate ? new Date(data.loadingDate) : null,
+        vesselName: data.vesselName || null,
+        originPort: data.originPort || null,
+        destinationHarbour: data.destinationHarbour || null,
+        contactPerson: data.contactPerson || null,
+        contactNumber: data.contactNumber || null,
+        packageCount: data.packageCount != null ? Number(data.packageCount) || 0 : null,
+        packageLabel: data.packageLabel || null,
+        loadingInstructions: data.loadingInstructions || null,
+        note: data.note || null,
+        deliveryNotes: data.deliveryNotes || null,
+        attachmentUrl: data.attachmentUrl || null,
+        items: items.length ? {
+          create: items.map((i: any) => ({
+            purchaseOrderItemId: i.purchaseOrderItemId || null,
+            productId: i.productId || po.items.find((p: any) => p.id === i.purchaseOrderItemId)?.productId || null,
+            productName: i.productName || po.items.find((p: any) => p.id === i.purchaseOrderItemId)?.productName || null,
+            quantity: Number(i.quantity) || 0,
+          })),
+        } : undefined,
       },
-      include: { purchaseOrder: { select: { poNumber: true } } },
+      include: { purchaseOrder: { select: { poNumber: true } }, items: true },
     });
   }
 
-  async shipDelivery(tenantId: string, supplierId: string, id: string) {
+  async updateDelivery(tenantId: string, supplierId: string, id: string, data: any) {
     const delivery = await this.assertOwnDelivery(tenantId, supplierId, id);
-    if (delivery.status !== "confirmed") throw new BadRequestException(`Cannot ship a ${delivery.status} delivery`);
-    return this.prisma.supplierDelivery.update({
-      where: { id },
-      data: { status: "shipped", shippedAt: new Date() },
-      include: { purchaseOrder: { select: { poNumber: true } } },
-    });
+    const update: any = {};
+    for (const key of ["shipmentRef", "vesselName", "originPort", "destinationHarbour", "contactPerson", "contactNumber", "packageLabel", "loadingInstructions", "note", "deliveryNotes", "attachmentUrl"]) {
+      if (data[key] !== undefined) update[key] = data[key] || null;
+    }
+    if (data.status !== undefined) {
+      const allowed = ["draft", "loading_arranged", "confirmed", "shipped", "arrived_harbour", "collected", "delivered"];
+      if (!allowed.includes(data.status)) throw new BadRequestException("Invalid shipment status");
+      update.status = data.status;
+      if (data.status === "shipped") update.shippedAt = new Date();
+      if (data.status === "arrived_harbour") { update.arrivedAt = new Date(); update.actualArrivalDate = new Date(); }
+      if (data.status === "delivered") update.deliveredAt = new Date();
+    }
+    if (data.deliveryDate) update.deliveryDate = new Date(data.deliveryDate);
+    if (data.expectedArrivalDate) update.deliveryDate = new Date(data.expectedArrivalDate);
+    if (data.loadingDate) update.loadingDate = new Date(data.loadingDate);
+    if (data.actualArrivalDate) update.actualArrivalDate = new Date(data.actualArrivalDate);
+    if (data.packageCount !== undefined) update.packageCount = Number(data.packageCount) || 0;
+    return this.prisma.supplierDelivery.update({ where: { id: delivery.id }, data: update, include: { purchaseOrder: { select: { poNumber: true } }, items: true } });
+  }
+
+  async shipDelivery(tenantId: string, supplierId: string, id: string, data?: any) {
+    const delivery = await this.assertOwnDelivery(tenantId, supplierId, id);
+    if (!["draft", "loading_arranged", "confirmed"].includes(delivery.status)) throw new BadRequestException(`Cannot ship a ${delivery.status} shipment`);
+    const update: any = { status: "shipped", shippedAt: new Date() };
+    for (const key of ["vesselName", "originPort", "destinationHarbour", "contactPerson", "contactNumber", "loadingInstructions", "note", "deliveryNotes", "attachmentUrl"]) {
+      if (data?.[key] !== undefined) update[key] = data[key] || null;
+    }
+    if (data?.loadingDate) update.loadingDate = new Date(data.loadingDate);
+    if (data?.expectedArrivalDate || data?.deliveryDate) update.deliveryDate = new Date(data.expectedArrivalDate || data.deliveryDate);
+    return this.prisma.supplierDelivery.update({ where: { id }, data: update, include: { purchaseOrder: { select: { poNumber: true } }, items: true } });
   }
 
   async markDelivered(tenantId: string, supplierId: string, id: string) {
     const delivery = await this.assertOwnDelivery(tenantId, supplierId, id);
-    if (delivery.status === "delivered") throw new BadRequestException("Delivery already marked delivered");
+    if (delivery.status === "delivered" || delivery.status === "completed") throw new BadRequestException("Shipment already marked delivered");
     return this.prisma.supplierDelivery.update({
       where: { id },
       data: { status: "delivered", deliveredAt: new Date() },
-      include: { purchaseOrder: { select: { poNumber: true } } },
+      include: { purchaseOrder: { select: { poNumber: true } }, items: true },
     });
   }
 
@@ -285,30 +352,55 @@ export class SupplierPortalService {
 
   // ─── Invoices ─────────────────────────────────────────────
   async invoices(tenantId: string, supplierId: string) {
-    return this.prisma.supplierInvoice.findMany({
+    const rows = await this.prisma.supplierInvoice.findMany({
       where: { tenantId, supplierId },
-      include: { purchaseOrder: { select: { poNumber: true, total: true, outlet: { select: { name: true } } } } },
+      include: {
+        purchaseOrder: { select: { poNumber: true, total: true, paymentStatus: true, outlet: { select: { name: true } } } },
+        payments: true,
+      },
       orderBy: { createdAt: "desc" },
+    });
+    return rows.map((inv) => {
+      const paid = round2((inv.payments || []).reduce((s, p) => s + p.amount, 0));
+      const paymentStatus = paid <= 0 ? "unpaid" : paid > inv.amount + 0.005 ? "overpaid" : paid >= inv.amount - 0.005 ? "paid" : "partial";
+      return { ...inv, paidAmount: paid, outstandingAmount: Math.max(0, round2(inv.amount - paid)), paymentStatus };
     });
   }
 
-  async submitInvoice(tenantId: string, supplierId: string, data: { purchaseOrderId: string; invoiceNumber: string; invoiceDate?: string; amount: number; notes?: string; fileUrl?: string }) {
-    if (!data.purchaseOrderId || !data.invoiceNumber) throw new BadRequestException("Purchase order and invoice number are required");
+  async submitInvoice(tenantId: string, supplierId: string, data: { purchaseOrderId: string; invoiceNumber: string; invoiceDate?: string; currency?: string; subtotal?: number; gstAmount?: number; amount: number; notes?: string; fileUrl?: string }) {
+    if (!data.purchaseOrderId || !data.invoiceNumber?.trim()) throw new BadRequestException("Purchase order and invoice number are required");
     if (!data.amount || data.amount <= 0) throw new BadRequestException("Invoice amount must be greater than zero");
-    await this.assertOwnPO(tenantId, supplierId, data.purchaseOrderId);
-    return this.prisma.supplierInvoice.create({
+    const po = await this.assertOwnPO(tenantId, supplierId, data.purchaseOrderId);
+    const duplicate = await this.prisma.supplierInvoice.findFirst({ where: { tenantId, supplierId, purchaseOrderId: data.purchaseOrderId, invoiceNumber: data.invoiceNumber.trim() } });
+    if (duplicate) throw new BadRequestException("An invoice with this number already exists for this purchase order");
+    const subtotal = data.subtotal !== undefined ? round2(data.subtotal) : round2(data.amount - (data.gstAmount || 0));
+    const gstAmount = round2(data.gstAmount || 0);
+    const invoice = await this.prisma.supplierInvoice.create({
       data: {
         tenantId,
         supplierId,
         purchaseOrderId: data.purchaseOrderId,
-        invoiceNumber: data.invoiceNumber,
+        invoiceNumber: data.invoiceNumber.trim(),
         invoiceDate: data.invoiceDate ? new Date(data.invoiceDate) : new Date(),
-        amount: data.amount,
+        currency: data.currency || "MVR",
+        subtotal,
+        gstAmount,
+        amount: round2(data.amount),
         notes: data.notes,
         fileUrl: data.fileUrl,
       },
       include: { purchaseOrder: { select: { poNumber: true } } },
     });
+    await this.prisma.notification.create({
+      data: {
+        tenantId,
+        type: "supplier_invoice_submitted",
+        title: `Supplier invoice ${invoice.invoiceNumber} submitted`,
+        message: `${po.poNumber} — ${invoice.amount.toLocaleString()} ${invoice.currency}`,
+        link: "/purchasing",
+      },
+    }).catch(() => {});
+    return invoice;
   }
 
   async attachInvoiceFile(tenantId: string, supplierId: string, id: string, fileUrl: string) {

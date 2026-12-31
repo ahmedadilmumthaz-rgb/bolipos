@@ -1,4 +1,39 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+
+/** Upload a file with the current tenant auth token (multipart/form-data). */
+export async function uploadFile<T = any>(endpoint: string, file: File, fieldName = "file"): Promise<T> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  const outletId = typeof window !== "undefined" ? localStorage.getItem("currentOutletId") : null;
+  const fd = new FormData();
+  fd.append(fieldName, file);
+  const res = await fetch(`${API_BASE}${endpoint}`, {
+    method: "POST",
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(outletId ? { "X-Outlet-Id": outletId } : {}),
+    },
+    body: fd,
+  });
+  const text = await res.text();
+  let data: any = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!res.ok) {
+    const msg = data?.message || data?.error || res.statusText || `HTTP ${res.status}`;
+    throw new Error(Array.isArray(msg) ? msg[0] : msg);
+  }
+  return data as T;
+}
+
+/** Fetch an authenticated file and return an object URL (for private slips/files). */
+export async function fetchAuthorizedBlobUrl(endpoint: string): Promise<string> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("token") : null;
+  const res = await fetch(`${API_BASE}${endpoint}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) throw new Error("Unable to download file");
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
 
 /**
  * Resolve an asset path returned by the API (e.g. "/uploads/logos/x.png")

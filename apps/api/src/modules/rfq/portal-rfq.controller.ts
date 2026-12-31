@@ -32,9 +32,10 @@ export class PortalRfqController {
   submitQuote(
     @Param("id") id: string,
     @Body() body: {
-      items: { productId: string; quantity: number; unitCost: number; leadTimeDays?: number }[];
+      items: { productId?: string; productName?: string; quantity?: number; unitCost: number; leadTimeDays?: number; availability?: string; notes?: string }[];
       notes?: string;
       alternatives?: string;
+      attachmentUrl?: string;
       leadTimeDays?: number;
     },
     @Req() req: any,

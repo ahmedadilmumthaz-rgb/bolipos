@@ -22,6 +22,11 @@ export class PurchaseRequestsController {
     return this.prService.findOne(id, req.tenantId);
   }
 
+  @Post()
+  create(@Body() body: any, @Req() req: AuthenticatedRequest) {
+    return this.prService.create(req.tenantId, req.outletId, body);
+  }
+
   @Post("auto-generate")
   autoGenerate(@Req() req: AuthenticatedRequest) {
     return this.prService.autoGenerate(req.tenantId, req.outletId);
@@ -44,7 +49,7 @@ export class PurchaseRequestsController {
 
   @Post(":id/convert-to-po")
   convertToPO(@Param("id") id: string, @Body() body: any, @Req() req: AuthenticatedRequest) {
-    return this.prService.convertToPO(id, req.tenantId, body, req.outletId);
+    return this.prService.convertToPO(id, req.tenantId, body, req.outletId, req.user?.id);
   }
 
   @Delete(":id")

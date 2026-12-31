@@ -1,13 +1,10 @@
-import { IsArray, IsString, IsInt, Min, ValidateNested } from "class-validator";
+import { IsArray, IsString, Min, ValidateNested, IsOptional, IsNumber } from "class-validator";
 import { Type } from "class-transformer";
 
 class ReturnItemDto {
-  @IsString()
-  purchaseOrderItemId!: string;
-
-  @IsInt()
-  @Min(1)
-  quantity!: number;
+  @IsOptional() @IsString() purchaseOrderItemId?: string;
+  @IsOptional() @IsString() goodsReceiptItemId?: string;
+  @IsNumber() @Min(0.0001) quantity!: number;
 }
 
 export class CreateReturnDto {
@@ -18,4 +15,7 @@ export class CreateReturnDto {
 
   @IsString()
   reason!: string;
+
+  @IsOptional() @IsString() goodsReceiptId?: string;
+  @IsOptional() @IsString() authorizationRef?: string;
 }

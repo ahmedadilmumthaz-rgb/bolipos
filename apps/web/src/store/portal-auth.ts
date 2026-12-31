@@ -92,3 +92,27 @@ export const portalApi = {
   put: <T>(endpoint: string, data: unknown) =>
     portalFetch<T>(endpoint, { method: "PUT", body: JSON.stringify(data) }),
 };
+
+export async function portalUpload<T = any>(endpoint: string, file: File, fieldName = "file"): Promise<T> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("portalToken") : null;
+  const fd = new FormData();
+  fd.append(fieldName, file);
+  const res = await fetch(`${API_BASE}${endpoint}`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: fd,
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.message || "Upload failed");
+  return data as T;
+}
+
+export async function portalBlobUrl(endpoint: string): Promise<string> {
+  const token = typeof window !== "undefined" ? localStorage.getItem("portalToken") : null;
+  const res = await fetch(`${API_BASE}${endpoint}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) throw new Error("Unable to download file");
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}

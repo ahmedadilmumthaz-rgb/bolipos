@@ -220,6 +220,7 @@ model OutletSettings {
   closingHour          String @default("23:00")
 
   taxInclusivePricing Boolean @default(false)
+  gstRecoverable      Boolean @default(false) // input GST recoverable; excluded from inventory cost when true
 
   defaultPrepMinutes Int     @default(15)
   autoRouteToStation Boolean @default(true)
@@ -439,6 +440,7 @@ model Product {
   quoteItems        QuoteItem[]
   rfqItems          RfqItem[]
   quoteItemsSupplier SupplierQuoteItem[]
+  deliveryItems     SupplierDeliveryItem[]
 
   masterProduct  MasterProduct?   @relation("MasterToTenantProduct", fields: [masterProductId], references: [id], onDelete: SetNull)
   variants       ProductVariant[]
@@ -461,6 +463,7 @@ model ProductUnit {
   barcode   String? // optional barcode for this selling unit (e.g. a case barcode)
   isBase    Boolean @default(false) // inventory unit
   isDefault Boolean @default(false) // POS sales unit
+  isPurchaseUnit Boolean @default(false) // preferred purchase / receiving unit
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
   tenant  Tenant  @relation(fields: [tenantId], references: [id])
@@ -1391,6 +1394,7 @@ model Supplier {
   portalUsers       SupplierUser[]
   deliveries        SupplierDelivery[]
   invoices          SupplierInvoice[]
+  goodsReceipts     GoodsReceipt[] @relation("GoodsReceiptSupplier")
   rfqSuppliers      RFQSupplier[]
 
   @@index([tenantId])
@@ -1414,22 +1418,40 @@ model SupplierUser {
 }
 
 model SupplierDelivery {
-  id              String    @id @default(cuid())
-  tenantId        String
-  supplierId      String
-  purchaseOrderId String
-  status          String    @default("confirmed") // confirmed, shipped, delivered
-  deliveryDate    DateTime? // expected delivery date entered by the supplier
-  note            String?
-  attachmentUrl   String? // uploaded delivery note
-  shippedAt       DateTime?
-  deliveredAt     DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id                 String    @id @default(cuid())
+  tenantId           String
+  supplierId         String
+  purchaseOrderId    String
+  shipmentRef        String?
+  status             String    @default("confirmed") // draft, loading_arranged, confirmed, shipped, arrived_harbour, collected, inspection_pending, completed, cancelled, delivered
+  deliveryDate       DateTime? // expected arrival date entered by the supplier
+  loadingDate        DateTime? // vessel loading date
+  actualArrivalDate  DateTime?
+  arrivedAt          DateTime? // buyer/supplier confirms arrival at harbour
+  collectedAt        DateTime? // buyer confirms physical collection
+  collectedBy        String?
+  vesselName         String?
+  originPort         String?
+  destinationHarbour String?
+  contactPerson      String?
+  contactNumber      String?
+  packageCount       Int?
+  packageLabel       String?
+  loadingInstructions String?
+  note               String?
+  deliveryNotes      String?
+  attachmentUrl      String? // uploaded delivery note (public uploads)
+  shippedAt          DateTime?
+  deliveredAt        DateTime?
+  inspectionNotes    String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
-  tenant        Tenant        @relation(fields: [tenantId], references: [id])
-  supplier      Supplier      @relation(fields: [supplierId], references: [id])
-  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  tenant        Tenant                 @relation(fields: [tenantId], references: [id])
+  supplier      Supplier               @relation(fields: [supplierId], references: [id])
+  purchaseOrder PurchaseOrder          @relation(fields: [purchaseOrderId], references: [id])
+  items         SupplierDeliveryItem[]
+  goodsReceipts GoodsReceipt[]
 
   @@index([tenantId])
   @@index([supplierId])
@@ -1444,16 +1466,27 @@ model SupplierInvoice {
   purchaseOrderId String
   invoiceNumber   String
   invoiceDate     DateTime?
-  amount          Float     @default(0)
-  fileUrl         String? // uploaded invoice PDF
-  status          String    @default("submitted") // submitted, approved, paid
+  currency        String    @default("MVR")
+  subtotal        Float     @default(0)
+  gstAmount       Float     @default(0)
+  amount          Float     @default(0) // invoice total
+  fileUrl         String? // uploaded invoice PDF/image
+  status          String    @default("submitted") // submitted, approved, rejected, paid
+  rejectionReason String?
+  reviewedBy      String?
+  reviewedAt      DateTime?
+  approvedBy      String?
+  approvedAt      DateTime?
   notes           String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  tenant        Tenant        @relation(fields: [tenantId], references: [id])
-  supplier      Supplier      @relation(fields: [supplierId], references: [id])
-  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id])
+  tenant        Tenant                 @relation(fields: [tenantId], references: [id])
+  supplier      Supplier               @relation(fields: [supplierId], references: [id])
+  purchaseOrder PurchaseOrder          @relation(fields: [purchaseOrderId], references: [id])
+  payments      PurchaseOrderPayment[]
+  goodsReceipts GoodsReceipt[]
+  discrepancies PurchaseDiscrepancy[]
 
   @@index([tenantId])
   @@index([supplierId])
@@ -1495,6 +1528,7 @@ model RequestForQuote {
   id          String   @id @default(cuid())
   tenantId    String
   outletId    String?
+  purchaseRequestId String?
   rfqNumber   String   @unique
   title       String
   description String?
@@ -1503,6 +1537,13 @@ model RequestForQuote {
   parentId    String?
   dueDate     DateTime?
   notes       String?
+  deliveryAddress     String?
+  boatName            String?
+  island              String?
+  islandCode          String?
+  contactNumber       String?
+  packageLabel        String?
+  packageInstructions String?
   createdBy   String?
   sentAt      DateTime?
   awardedSupplierId String?
@@ -1512,6 +1553,7 @@ model RequestForQuote {
 
   tenant   Tenant       @relation(fields: [tenantId], references: [id])
   outlet   Outlet?      @relation(fields: [outletId], references: [id])
+  purchaseRequest PurchaseRequest? @relation(fields: [purchaseRequestId], references: [id], onDelete: SetNull)
   parent   RequestForQuote? @relation("RfqRound", fields: [parentId], references: [id])
   children RequestForQuote[] @relation("RfqRound")
   items    RfqItem[]
@@ -1523,18 +1565,23 @@ model RequestForQuote {
   @@index([outletId])
   @@index([status])
   @@index([parentId])
+  @@index([purchaseRequestId])
 }
 
 model RfqItem {
   id         String  @id @default(cuid())
   rfqId      String
-  productId  String
+  productId  String?
+  productName String?
   quantity   Float
+  unitName   String?
+  purchaseUnit String?
+  conversionFactor Float @default(1)
   budgetCost Float? // reference/budget unit cost, optional
   notes      String?
 
   rfq     RequestForQuote @relation(fields: [rfqId], references: [id], onDelete: Cascade)
-  product Product         @relation(fields: [productId], references: [id])
+  product Product?        @relation(fields: [productId], references: [id])
 
   @@index([rfqId])
   @@index([productId])
@@ -1566,6 +1613,7 @@ model SupplierQuote {
   status       String    @default("submitted") // submitted, revised
   notes        String?
   alternatives String? // proposed alternative products / substitutions
+  attachmentUrl String? // quotation PDF/image
   leadTimeDays Int?
   totalAmount  Float     @default(0)
   submittedAt  DateTime?
@@ -1583,14 +1631,18 @@ model SupplierQuote {
 model SupplierQuoteItem {
   id        String  @id @default(cuid())
   quoteId   String
-  productId String
+  productId String?
+  productName String?
   quantity  Float
+  unitName  String?
+  availability String?
   unitCost  Float
   totalCost Float
   leadTimeDays Int?
+  notes     String?
 
-  quote   SupplierQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
-  product Product       @relation(fields: [productId], references: [id])
+  quote   SupplierQuote   @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  product Product?        @relation(fields: [productId], references: [id])
 
   @@index([quoteId])
   @@index([productId])
@@ -1621,6 +1673,14 @@ model PurchaseOrder {
   paymentMethod String?
   paymentReference String?
   paidAt      DateTime?
+  deliveryAddress     String?
+  boatName            String?
+  island              String?
+  islandCode          String?
+  contactNumber       String?
+  packageLabel        String?
+  packageInstructions String?
+  receivingClosed     Boolean   @default(false)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
@@ -1636,6 +1696,9 @@ model PurchaseOrder {
   deliveries       SupplierDelivery[]
   invoices         SupplierInvoice[]
   messages         SupplierMessage[]
+  payments         PurchaseOrderPayment[]
+  discrepancies    PurchaseDiscrepancy[]
+  auditLogs        PurchaseAuditLog[]
 
   @@index([tenantId])
   @@index([outletId])
@@ -1649,18 +1712,24 @@ model PurchaseOrder {
 model PurchaseOrderItem {
   id               String @id @default(cuid())
   purchaseOrderId  String
-  productId        String
+  productId        String?
+  productName      String?
   quantity         Float
   unitCost         Float
   totalCost        Float
   receivedQuantity Float  @default(0)
   returnedQuantity Float  @default(0)
+  unitName         String?
+  purchaseUnit     String?
+  conversionFactor Float  @default(1)
+  notes            String?
 
   purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
-  product       Product       @relation(fields: [productId], references: [id])
+  product       Product?      @relation(fields: [productId], references: [id])
 
   receiptItems GoodsReceiptItem[]
   supplierReturnItems SupplierReturnItem[]
+  deliveryItems SupplierDeliveryItem[]
 
   @@index([purchaseOrderId])
   @@index([productId])
@@ -1672,6 +1741,7 @@ model PurchaseRequest {
   tenantId   String
   prNumber   String  @unique
   supplierId String?
+  supplierIds String? // JSON array of preferred supplier ids
   status     String  @default("draft") // draft | sent_to_supplier | converted_to_po | cancelled
 
   deliveryAddress     String?
@@ -1681,6 +1751,7 @@ model PurchaseRequest {
   contactNumber       String?
   packageLabel        String?
   packageInstructions String? // JSON array: ["FRAGILE","KEEP DRY"]
+  attachments String? // JSON array: [{ filename, fileUrl }]
 
   notes     String?
   createdAt DateTime @default(now())
@@ -1690,6 +1761,7 @@ model PurchaseRequest {
   supplier       Supplier?             @relation(fields: [supplierId], references: [id])
   items          PurchaseRequestItem[]
   purchaseOrders PurchaseOrder[]
+  rfqs           RequestForQuote[]
 
   @@index([tenantId])
   @@index([status])
@@ -1698,17 +1770,21 @@ model PurchaseRequest {
 model PurchaseRequestItem {
   id                String  @id @default(cuid())
   purchaseRequestId String
-  productId         String
+  productId         String?
   productName       String
-  currentStock      Int     @default(0)
-  reorderLevel      Int?
-  targetStock       Int?
-  suggestedQty      Int     @default(1)
-  orderedQty        Int?
+  unitName          String?
+  purchaseUnit      String?
+  conversionFactor  Float   @default(1)
+  currentStock      Float   @default(0)
+  reorderLevel      Float?
+  targetStock       Float?
+  suggestedQty      Float   @default(1)
+  orderedQty        Float?
   lastSupplierId    String?
+  notes             String?
 
   purchaseRequest PurchaseRequest @relation(fields: [purchaseRequestId], references: [id], onDelete: Cascade)
-  product         Product         @relation(fields: [productId], references: [id])
+  product         Product?        @relation(fields: [productId], references: [id])
 
   @@index([purchaseRequestId])
   @@index([productId])
@@ -1721,24 +1797,41 @@ model GoodsReceipt {
   outletId             String?
   receiptNumber        String    @unique
   purchaseOrderId      String?
+  supplierId           String?
+  supplierInvoiceId    String?
+  shipmentId           String?
+  status               String    @default("confirmed") // confirmed, draft, cancelled
+  currency             String    @default("MVR")
   notes                String?
   invoiceNumber        String?
   invoiceDate          DateTime?
   subtotalExclGst      Float     @default(0)
   gstAmount            Float     @default(0)
   freightCost          Float     @default(0)
+  otherCosts           Float     @default(0)
+  taxRecoverable       Boolean   @default(false)
+  allocationMethod     String    @default("value") // value, quantity, manual
   unitPriceIncludesTax Boolean   @default(false)
   allocateCosts        Boolean   @default(false)
+  idempotencyKey       String?
+  createdBy            String?
+  confirmedAt          DateTime?
   createdAt            DateTime  @default(now())
 
   tenant        Tenant             @relation(fields: [tenantId], references: [id])
   outlet        Outlet?            @relation(fields: [outletId], references: [id])
   purchaseOrder PurchaseOrder?     @relation(fields: [purchaseOrderId], references: [id])
+  supplier      Supplier?          @relation("GoodsReceiptSupplier", fields: [supplierId], references: [id])
+  supplierInvoice SupplierInvoice?  @relation(fields: [supplierInvoiceId], references: [id], onDelete: SetNull)
+  shipment      SupplierDelivery?  @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
   items         GoodsReceiptItem[]
+  expenses      GoodsReceiptExpense[]
 
   @@index([tenantId])
   @@index([outletId])
   @@index([purchaseOrderId])
+  @@index([supplierId])
+  @@index([tenantId, idempotencyKey])
 }
 
 // ─── GoodsReceiptItem ───────────────────────────────────────
@@ -1747,8 +1840,27 @@ model GoodsReceiptItem {
   goodsReceiptId      String
   purchaseOrderItemId String?
   productId           String
+  productName         String?
+  purchaseUnit        String?
+  conversionFactor    Float   @default(1)
   quantityReceived    Float
+  acceptedQuantity    Float   @default(0)
+  damagedQuantity     Float   @default(0)
+  missingQuantity     Float   @default(0)
+  rejectedQuantity    Float   @default(0)
+  inspectionNotes     String?
+  photoUrl            String?
   unitCost            Float
+  baseUnitQuantity    Float?
+  landedUnitCost      Float?
+  allocatedExpenses   Float   @default(0)
+  allocatedTax        Float   @default(0)
+  previousAvgCost     Float?
+  newAvgCost          Float?
+  sellingPriceBefore  Float?
+  sellingPriceAfter   Float?
+  isNewProduct        Boolean @default(false)
+  notes               String?
 
   goodsReceipt      GoodsReceipt       @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
   purchaseOrderItem PurchaseOrderItem? @relation(fields: [purchaseOrderItemId], references: [id])
@@ -1766,8 +1878,13 @@ model SupplierReturn {
   outletId         String?
   purchaseOrderId  String
   supplierId       String?
+  goodsReceiptId   String?
   returnNumber     String   @unique
   reason           String
+  status           String   @default("pending") // pending, authorized, dispatched, credited, replaced, rejected
+  authorizationRef String?
+  dispatchedAt     DateTime?
+  resolution       String?
   subtotal         Float    @default(0)
   createdAt        DateTime @default(now())
 
@@ -1788,6 +1905,7 @@ model SupplierReturnItem {
   id                String         @id @default(cuid())
   supplierReturnId  String
   purchaseOrderItemId String
+  goodsReceiptItemId String?
   productId         String
   quantity          Float
   unitCost          Float
@@ -1844,6 +1962,127 @@ model SupplierCreditApplication {
   @@index([tenantId])
   @@index([creditNoteId])
   @@index([purchaseOrderId])
+}
+
+
+// ─── Purchasing payments / shipments / costing / audit ─────────────────────
+model PurchaseOrderPayment {
+  id                String   @id @default(cuid())
+  tenantId          String
+  outletId          String?
+  purchaseOrderId   String
+  supplierInvoiceId String?
+  paymentNumber     String?  @unique
+  amount            Float
+  currency          String   @default("MVR")
+  method            String   @default("bank_transfer")
+  reference         String?
+  paymentDate       DateTime @default(now())
+  slipUrl           String? // private storage key; served only through authenticated endpoints
+  slipOriginalName  String?
+  notes             String?
+  recordedBy        String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  purchaseOrder   PurchaseOrder    @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  supplierInvoice SupplierInvoice? @relation(fields: [supplierInvoiceId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([purchaseOrderId])
+  @@index([supplierInvoiceId])
+}
+
+model SupplierDeliveryItem {
+  id                  String   @id @default(cuid())
+  deliveryId          String
+  purchaseOrderItemId String?
+  productId           String?
+  productName         String?
+  quantity            Float
+  createdAt           DateTime @default(now())
+
+  delivery          SupplierDelivery   @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  purchaseOrderItem PurchaseOrderItem? @relation(fields: [purchaseOrderItemId], references: [id], onDelete: SetNull)
+  product           Product?           @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@index([deliveryId])
+  @@index([purchaseOrderItemId])
+  @@index([productId])
+}
+
+model GoodsReceiptExpense {
+  id             String  @id @default(cuid())
+  goodsReceiptId String
+  tenantId       String
+  name           String
+  type           String  @default("other") // freight, handling, customs, other
+  amount         Float
+  notes          String?
+
+  goodsReceipt GoodsReceipt @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
+
+  @@index([goodsReceiptId])
+  @@index([tenantId])
+}
+
+model PurchaseDiscrepancy {
+  id                String   @id @default(cuid())
+  tenantId          String
+  purchaseOrderId   String?
+  supplierInvoiceId String?
+  goodsReceiptId    String?
+  goodsReceiptItemId String?
+  type              String // price_variance, po_invoice_price, short_delivery, damaged, incorrect_product, alternative_product, extra_quantity
+  description       String?
+  expectedValue     Float?
+  actualValue       Float?
+  quantity          Float?
+  status            String   @default("open") // open, accepted, rejected, replacement_requested, claim_recorded, resolved
+  resolutionNotes   String?
+  evidenceUrl       String?
+  createdBy         String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  purchaseOrder   PurchaseOrder?   @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  supplierInvoice SupplierInvoice? @relation(fields: [supplierInvoiceId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([purchaseOrderId])
+  @@index([supplierInvoiceId])
+  @@index([goodsReceiptId])
+  @@index([status])
+}
+
+model PurchaseAuditLog {
+  id              String   @id @default(cuid())
+  tenantId        String
+  purchaseOrderId String?
+  entityType      String
+  entityId        String?
+  action          String
+  before          String?
+  after           String?
+  reason          String?
+  userId          String?
+  createdAt       DateTime @default(now())
+
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId])
+  @@index([purchaseOrderId])
+  @@index([entityType, entityId])
+}
+
+model DocumentSequence {
+  id         String @id @default(cuid())
+  tenantId   String
+  outletId   String @default("")
+  key        String
+  nextValue  Int    @default(1)
+
+  @@unique([tenantId, outletId, key])
 }
 
 // ─── Ingredient ─────────────────────────────────────────────
@@ -2084,6 +2323,7 @@ model TenantSettings {
 
   // Taxes tab
   taxInclusivePricing Boolean @default(false)
+  gstRecoverable      Boolean @default(false) // input GST recoverable; excluded from inventory cost when true
 
   // Restaurant
   defaultPrepMinutes Int     @default(15)

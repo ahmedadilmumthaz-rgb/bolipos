@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Body, Param, Query, Req, UseGuards } from "@nestjs/common";
+import { Controller, Get, Post, Put, Body, Param, Query, Req, UseGuards, BadRequestException } from "@nestjs/common";
 import { AuthGuard } from "@nestjs/passport";
 import { Permissions } from "../../common/roles.guard";
 import { PERMISSIONS } from "../../common/permissions";
@@ -27,6 +27,11 @@ export class RfqController {
     return this.rfqService.create(req.tenantId, req.outletId, body);
   }
 
+  @Post("from-pr/:prId")
+  createFromPR(@Param("prId") prId: string, @Body() body: any, @Req() req: AuthenticatedRequest) {
+    return this.rfqService.createFromPurchaseRequest(req.tenantId, req.outletId, prId, body || {});
+  }
+
   @Put(":id")
   update(@Param("id") id: string, @Body() body: any, @Req() req: AuthenticatedRequest) {
     return this.rfqService.update(req.tenantId, id, body);
@@ -48,8 +53,14 @@ export class RfqController {
   }
 
   @Post(":id/award")
-  award(@Param("id") id: string, @Body("rfqSupplierId") rfqSupplierId: string, @Req() req: AuthenticatedRequest) {
-    return this.rfqService.award(req.tenantId, id, rfqSupplierId, req.outletId);
+  award(@Param("id") id: string, @Body() body: any, @Req() req: AuthenticatedRequest) {
+    if (!body?.rfqSupplierId) throw new BadRequestException("rfqSupplierId is required");
+    return this.rfqService.award(req.tenantId, id, body.rfqSupplierId, req.outletId, {
+      items: body.items,
+      notes: body.notes,
+      sendNow: !!body.sendNow,
+      userId: req.user?.id,
+    });
   }
 
   @Post(":id/next-round")

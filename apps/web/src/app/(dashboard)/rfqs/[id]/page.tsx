@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { Sparkles, Trophy, AlertTriangle, Scale } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, assetUrl } from "@/lib/api";
 import { useToast } from "@/components/Toast";
 import { Button, Card, CardBody, Badge, EmptyState } from "@/components/ui";
 
@@ -15,7 +15,7 @@ interface PoRef { id: string; poNumber: string; status: string; total: number }
 
 interface Cell { supplierId: string; unitCost: number | null; leadTimeDays: number | null; hasQuote: boolean; isLowest: boolean }
 interface Row { productId: string; productName: string; quantity: number; budgetCost: number | null; cells: Cell[] }
-interface Column { supplierId: string; supplierName: string; rfqSupplierStatus: string; hasQuote: boolean; totalAmount: number | null; leadTimeDays: number | null; score: number | null }
+interface Column { supplierId: string; supplierName: string; rfqSupplierStatus: string; hasQuote: boolean; totalAmount: number | null; leadTimeDays: number | null; score: number | null; attachmentUrl?: string | null }
 interface Highlight { supplierId: string; lowestTotal: boolean; bestLeadTime: boolean; highestScore: boolean }
 interface Comparison { rows: Row[]; columns: Column[]; highlighted: { columns: Highlight[] } }
 
@@ -73,11 +73,11 @@ export default function RfqDetailPage() {
     load();
   }, [params.id]);
 
-  const award = async (rfqSupplierId: string) => {
+  const award = async (rfqSupplierId: string, sendNow = false) => {
     setActing(true);
     try {
-      await api.post(`/rfqs/${params.id}/award`, { rfqSupplierId });
-      toast("RFQ awarded — purchase order created", "success");
+      await api.post(`/rfqs/${params.id}/award`, { rfqSupplierId, sendNow });
+      toast(sendNow ? "RFQ awarded — purchase order created and sent" : "RFQ awarded — purchase order created", "success");
       await load();
     } catch (err) {
       toast(err instanceof Error ? err.message : "Award failed", "error");
@@ -222,6 +222,9 @@ export default function RfqDetailPage() {
                         {rfq.comparison.highlighted.columns.find((h) => h.supplierId === c.supplierId && h.lowestTotal) && (
                           <div className="text-[10px] text-green-600 font-semibold mt-1">LOWEST TOTAL</div>
                         )}
+                        {c.attachmentUrl && (
+                          <div className="mt-1"><a href={assetUrl(c.attachmentUrl)} target="_blank" rel="noreferrer" className="text-[10px] text-sales underline">Quote attachment</a></div>
+                        )}
                       </th>
                     ))}
                   </tr>
@@ -315,9 +318,14 @@ export default function RfqDetailPage() {
                         {s.quote?.leadTimeDays != null ? ` · ${s.quote.leadTimeDays}d` : ""}
                       </div>
                     </div>
-                    <Button size="sm" variant="success" disabled={acting} onClick={() => award(s.id)}>
-                      Award &amp; create PO
-                    </Button>
+                    <div className="flex gap-1.5">
+                      <Button size="sm" variant="success" disabled={acting} onClick={() => award(s.id, false)}>
+                        Award &amp; create PO
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={acting} onClick={() => award(s.id, true)}>
+                        Award &amp; send PO
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>
