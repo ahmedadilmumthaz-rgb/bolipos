@@ -548,6 +548,41 @@ export class SalesService {
     return sale;
   }
 
+  /** Update a held sale in place (used when switching between held-sale tabs). */
+  async updateHeldSale(id: string, tenantId: string, data: any) {
+    const { items, amountTendered, changeDue, ...saleData } = data || {};
+    const existing = await this.prisma.sale.findFirst({ where: { id, tenantId } });
+    if (!existing) throw new NotFoundException("Sale not found");
+    if (existing.status !== "held") throw new NotFoundException("Sale is not in held status");
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.saleItem.deleteMany({ where: { saleId: id } });
+      return tx.sale.update({
+        where: { id },
+        data: {
+          ...saleData,
+          status: "held",
+          items: {
+            create: (items || []).map((item: SaleItemDto) => ({
+              productId: item.productId,
+              productName: item.productName,
+              quantity: item.quantity,
+              unitPrice: item.unitPrice,
+              totalPrice: item.totalPrice,
+              modifiers: item.modifiers,
+              note: item.note,
+              course: item.course,
+              seatNumber: item.seatNumber,
+              unitName: item.unitName,
+              unitScale: item.unitScale,
+            })),
+          },
+        },
+        include: { items: true, customer: { select: { id: true, name: true, phone: true } } },
+      });
+    });
+  }
+
   async deleteHeldSale(id: string, tenantId: string) {
     const sale = await this.prisma.sale.findFirst({ where: { id, tenantId } });
     if (!sale) throw new NotFoundException("Sale not found");

@@ -72,7 +72,10 @@ export default function RegisterPage() {
       <Card className="rounded-3xl">
         <CardBody className="p-8">
           <div className="text-center mb-6">
-            <h1 className="text-3xl font-bold text-slate-800 dark:text-slate-100">BoliPOS</h1>
+            <div className="flex items-center justify-center gap-2.5 mb-2">
+              <img src="/icons/bolipos.svg" alt="BoliPOS" className="w-11 h-11 rounded-2xl" />
+              <h1 className="text-3xl font-bold text-slate-800 dark:text-slate-100">BoliPOS</h1>
+            </div>
             <p className="text-slate-500 dark:text-slate-400 mt-2">Start your 14-day free trial</p>
           </div>
 

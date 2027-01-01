@@ -38,9 +38,13 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex">
       <aside className="w-60 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col">
-        <div className="p-5 border-b border-slate-200 dark:border-slate-800">
-          <div className="text-lg font-bold text-green-700 dark:text-green-500">Supplier Portal</div>
-          <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">{supplier?.name}</div>
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800">
+          <a href="/" className="flex items-center gap-2.5" aria-label="BoliPOS home">
+            <img src="/icons/bolipos.svg" alt="BoliPOS" className="w-9 h-9 rounded-xl shrink-0" />
+            <span className="text-lg font-bold text-slate-800 dark:text-slate-100">BoliPOS</span>
+          </a>
+          <div className="text-xs font-medium text-green-700 dark:text-green-500 mt-2 pl-[46px]">Supplier Portal</div>
+          <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 pl-[46px]">{supplier?.name}</div>
         </div>
         <nav className="flex-1 p-3 space-y-1">
           {links.map((link) => {

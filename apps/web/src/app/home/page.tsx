@@ -121,8 +121,8 @@ export default function HomePage() {
     <div className="min-h-screen bg-white text-slate-900">
       <nav className="sticky top-0 z-50 bg-white/90 backdrop-blur-lg border-b border-slate-100">
         <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
-          <Link href="/home" className="flex items-center gap-2" aria-label="BoliPOS home">
-            <div className="w-8 h-8 bg-sales rounded-lg flex items-center justify-center text-white font-bold text-sm">B</div>
+          <Link href="/home" className="flex items-center gap-2.5" aria-label="BoliPOS home">
+            <img src="/icons/bolipos.svg" alt="BoliPOS" className="w-9 h-9 rounded-xl" />
             <span className="font-bold text-xl text-slate-800">BoliPOS</span>
           </Link>
           <div className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600">
@@ -376,8 +376,8 @@ export default function HomePage() {
         <div className="max-w-7xl mx-auto px-6">
           <div className="grid md:grid-cols-4 gap-8">
             <div className="md:col-span-2">
-              <div className="flex items-center gap-2 mb-3">
-                <div className="w-7 h-7 bg-sales rounded-lg flex items-center justify-center text-white font-bold text-xs">B</div>
+              <div className="flex items-center gap-2.5 mb-3">
+                <img src="/icons/bolipos.svg" alt="BoliPOS" className="w-9 h-9 rounded-xl" />
                 <span className="font-bold text-white text-lg">BoliPOS</span>
               </div>
               <p className="text-sm max-w-md leading-relaxed">

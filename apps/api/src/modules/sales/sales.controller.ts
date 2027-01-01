@@ -169,6 +169,11 @@ export class SalesController {
     return this.salesService.completeHeldSale(id, req.tenantId, body);
   }
 
+  @Put(":id/held")
+  updateHeldSale(@Param("id") id: string, @Body() body: any, @Req() req: AuthenticatedRequest) {
+    return this.salesService.updateHeldSale(id, req.tenantId, body);
+  }
+
   @Delete(":id")
   deleteHeldSale(@Param("id") id: string, @Req() req: AuthenticatedRequest) {
     return this.salesService.deleteHeldSale(id, req.tenantId);

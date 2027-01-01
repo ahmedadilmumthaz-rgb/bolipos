@@ -74,6 +74,10 @@ export class CreateSaleDto {
 
   @IsOptional()
   @IsString()
+  paymentReference?: string | null;
+
+  @IsOptional()
+  @IsString()
   customerId?: string;
 
   @IsOptional()

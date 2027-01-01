@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Monitor, NotebookPen, Package } from "lucide-react";
+import {
+  Monitor, NotebookPen, Package, Settings, Store, UtensilsCrossed, CreditCard, Calculator,
+  ReceiptText, FileText, Percent, Tags, Ruler, Printer, Layers, Landmark, ShieldCheck, Mail, Building2,
+  type LucideIcon,
+} from "lucide-react";
 
 import {useForm} from "react-hook-form";
 import {zodResolver} from "@hookform/resolvers/zod";
@@ -11,10 +15,37 @@ import {formatCurrency} from "@/lib/currency";
 import {useToast} from "@/components/Toast";
 import {useAuth} from "@/store/auth";
 import Toggle from "@/components/Toggle";
-import { Button, Card, CardBody, CardTitle, Input, Select, Textarea, FilterChip } from "@/components/ui";
+import { Button, Card, CardBody, CardTitle, Input, Select, Textarea } from "@/components/ui";
 
 const TABS = ["General", "POS", "Restaurant", "Payments", "Register", "Receipts", "Taxes", "Tax Groups", "Units", "Devices", "Modules", "Documents", "Business", "Catalogue", "Assets", "Roles", "Email"] as const;
 type Tab = (typeof TABS)[number];
+
+const TAB_META: Record<Tab, { label: string; description: string; icon: LucideIcon }> = {
+  General: { label: "General", description: "Business mode, currency and regional defaults.", icon: Settings },
+  Business: { label: "Business", description: "Business name, contact details, tax registration and address.", icon: Building2 },
+  POS: { label: "POS", description: "POS layout, checkout defaults, cash buttons and receipt printing.", icon: Store },
+  Restaurant: { label: "Restaurant", description: "Kitchen prep times, station routing and guest defaults.", icon: UtensilsCrossed },
+  Payments: { label: "Payments", description: "Choose which payment methods are available at checkout.", icon: CreditCard },
+  Register: { label: "Register", description: "Cash drawer denominations and register defaults.", icon: Calculator },
+  Receipts: { label: "Receipts", description: "Receipt branding, header, layout and preview.", icon: ReceiptText },
+  Documents: { label: "Documents", description: "Invoice and quote numbering, terms and document presentation.", icon: FileText },
+  Taxes: { label: "Taxes", description: "Tax rates, inclusive pricing and recoverable GST.", icon: Percent },
+  "Tax Groups": { label: "Tax Groups", description: "Combine tax rates into groups for products and services.", icon: Tags },
+  Units: { label: "Units", description: "Units used for stock, products and selling quantities.", icon: Ruler },
+  Catalogue: { label: "Catalogue", description: "Brands, customer groups and catalogue defaults.", icon: Package },
+  Devices: { label: "Devices", description: "Printer and customer display devices.", icon: Printer },
+  Modules: { label: "Modules", description: "Enable or disable store modules and integrations.", icon: Layers },
+  Assets: { label: "Assets", description: "Asset numbering, thresholds and depreciation defaults.", icon: Landmark },
+  Roles: { label: "Roles", description: "Permission matrix for staff roles.", icon: ShieldCheck },
+  Email: { label: "Email", description: "SMTP and Mailgun settings for business emails.", icon: Mail },
+};
+
+const TAB_GROUPS: { label: string; items: Tab[] }[] = [
+  { label: "Business", items: ["General", "Business", "POS", "Restaurant", "Payments", "Register", "Receipts", "Documents"] },
+  { label: "Catalogue & Tax", items: ["Catalogue", "Taxes", "Tax Groups", "Units"] },
+  { label: "Store Setup", items: ["Modules", "Devices", "Assets"] },
+  { label: "Team & Communication", items: ["Roles", "Email"] },
+];
 
 const settingsSchema = z.object({
   businessMode: z.string().min(1, "Required"),
@@ -323,21 +354,79 @@ export default function SettingsPage() {
 
   if (loading) return <p className="text-slate-500">Loading settings...</p>;
 
+  const ActiveIcon = TAB_META[activeTab].icon;
+
   return (
     <div>
-      <h2 className="page-title mb-6">Settings</h2>
-
-      <div className="sticky top-0 z-20 -mx-5 lg:-mx-8 px-5 lg:px-8 bg-[#f5f7fb] pb-1">
-        <div className="flex gap-1 overflow-x-auto scrollbar-hide bg-white rounded-xl p-1 card-shadow">
-          {TABS.map((tab) => (
-            <FilterChip key={tab} active={activeTab === tab} onClick={() => setActiveTab(tab)} className="px-4 py-2 rounded-lg whitespace-nowrap">
-              {tab}
-            </FilterChip>
-          ))}
-        </div>
+      <div className="mb-6">
+        <h2 className="page-title">Settings</h2>
+        <p className="page-subtitle">Configure your store, selling flow, receipts, taxes and team access.</p>
       </div>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="mt-6">
+      <div className="grid grid-cols-1 lg:grid-cols-[250px_minmax(0,1fr)] gap-6 items-start">
+        <aside className="hidden lg:block sticky top-4">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2.5 shadow-sm max-h-[calc(100vh-2rem)] overflow-y-auto">
+            <nav className="space-y-4">
+              {TAB_GROUPS.map((group) => (
+                <div key={group.label}>
+                  <p className="px-3 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">{group.label}</p>
+                  <div className="space-y-0.5">
+                    {group.items.map((tab) => {
+                      const item = TAB_META[tab];
+                      const Icon = item.icon;
+                      const isActive = activeTab === tab;
+                      return (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => setActiveTab(tab)}
+                          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition text-left ${
+                            isActive
+                              ? "bg-sales-light text-sales dark:bg-sales/20 dark:text-blue-300"
+                              : "text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-700/50"
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </nav>
+          </div>
+        </aside>
+
+        <div className="min-w-0 max-w-3xl">
+          <div className="lg:hidden mb-4">
+            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1.5">Settings section</label>
+            <Select value={activeTab} onChange={(e) => setActiveTab(e.target.value as Tab)}>
+              {TAB_GROUPS.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.items.map((tab) => (
+                    <option key={tab} value={tab}>{TAB_META[tab].label}</option>
+                  ))}
+                </optgroup>
+              ))}
+            </Select>
+          </div>
+
+      <form onSubmit={handleSubmit(onSubmit)}>
+        <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-5 py-4 mb-5 shadow-sm">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-sales-light text-sales dark:bg-sales/20 dark:text-blue-300 flex items-center justify-center shrink-0">
+              <ActiveIcon className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">{TAB_META[activeTab].label}</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{TAB_META[activeTab].description}</p>
+            </div>
+          </div>
+          <Button type="submit" loading={isSubmitting} disabled={isSubmitting}>
+            {isSubmitting ? "Saving..." : "Save Settings"}
+          </Button>
+        </div>
         {activeTab === "General" && (
           <div className="space-y-6 max-w-2xl">
             <Card>
@@ -1121,11 +1210,20 @@ export default function SettingsPage() {
 
         {activeTab === "Catalogue" && (
           <div className="space-y-6 max-w-2xl">
-            <div className="flex gap-2 mb-4">
+            <div className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700 p-1 bg-slate-50 dark:bg-slate-800/60 gap-1 mb-4">
               {(["brands", "groups"] as const).map((t) => (
-                <FilterChip key={t} active={catalogueTab === t} onClick={() => setCatalogueTab(t)}>
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setCatalogueTab(t)}
+                  className={`px-3 py-1.5 rounded-lg text-sm font-medium transition ${
+                    catalogueTab === t
+                      ? "bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm"
+                      : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+                  }`}
+                >
                   {t === "brands" ? "Brands" : "Customer Groups"}
-                </FilterChip>
+                </button>
               ))}
             </div>
 
@@ -1425,14 +1523,14 @@ export default function SettingsPage() {
           </div>
         )}
 
-        {(
-          <div className="flex gap-2 mt-6">
-            <Button type="submit" size="lg" loading={isSubmitting} disabled={isSubmitting}>
-              {isSubmitting ? "Saving..." : "Save Settings"}
-            </Button>
-          </div>
-        )}
+        <div className="flex gap-2 mt-6">
+          <Button type="submit" loading={isSubmitting} disabled={isSubmitting}>
+            {isSubmitting ? "Saving..." : "Save Settings"}
+          </Button>
+        </div>
       </form>
+        </div>
+      </div>
     </div>
   );
 }

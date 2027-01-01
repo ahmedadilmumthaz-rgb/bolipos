@@ -60,6 +60,7 @@ export default function OnboardingPage() {
   return (
     <div className="max-w-4xl mx-auto py-8">
       <div className="text-center mb-8">
+        <img src="/icons/bolipos.svg" alt="BoliPOS" className="w-14 h-14 rounded-2xl mx-auto mb-3" />
         <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100">Welcome to BoliPOS</h1>
         <p className="text-slate-500 dark:text-slate-400 mt-2">
           What type of business do you operate? We'll tailor your workspace automatically.

@@ -85,9 +85,12 @@ export default function AdminLayout({children}: { children: React.ReactNode }) {
   return (
     <div className="flex h-screen">
       <aside className="w-64 bg-gradient-to-b from-slate-950 to-slate-900 text-white flex flex-col shrink-0">
-        <div className="p-6 border-b border-white/10">
-          <h1 className="text-xl font-bold tracking-wide">BoliPOS</h1>
-          <p className="text-xs text-slate-400 mt-1">Platform Admin</p>
+        <div className="p-5 border-b border-white/10">
+          <a href="/" className="flex items-center gap-2.5" aria-label="BoliPOS home">
+            <img src="/icons/bolipos.svg" alt="BoliPOS" className="w-9 h-9 rounded-xl shrink-0" />
+            <span className="text-xl font-bold tracking-wide">BoliPOS</span>
+          </a>
+          <p className="text-xs text-slate-400 mt-2 pl-[46px]">Platform Admin</p>
         </div>
         <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-1">
           {navItems.map((item) => {

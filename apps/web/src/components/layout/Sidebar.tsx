@@ -110,6 +110,12 @@ export const navSections: NavSection[] = [
       { label: "Email Templates", icon: <NotebookPen className="w-5 h-5" />, href: "/settings/email-templates", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"], permission: "can_manage_settings" },
     ],
   },
+  {
+    section: "HELP",
+    items: [
+      { label: "User Guide", icon: <BookOpen className="w-5 h-5" />, href: "/guide", modes: ["retail", "cafe", "restaurant", "spa", "wholesale", "hybrid"] },
+    ],
+  },
 ];
 
 export const modeLabels: Record<string, string> = {
@@ -151,11 +157,16 @@ export default function Sidebar({
         )}
       >
         <div className="flex flex-col h-full">
-          <div className={cn("border-b border-white/10", collapsed ? "p-4 text-center" : "p-6")}>
-            <h1 className={cn("font-bold tracking-wide", collapsed ? "text-lg" : "text-2xl")}>
-              {collapsed ? "BP" : "BoliPOS"}
-            </h1>
-            {!collapsed && <p className="text-sm text-slate-400 mt-1">{modeLabel}</p>}
+          <div className={cn("border-b border-white/10", collapsed ? "p-3.5" : "p-5")}>
+            <a href="/" className={cn("flex items-center gap-2.5", collapsed && "justify-center")} aria-label="BoliPOS home">
+              <img
+                src="/icons/bolipos.svg"
+                alt="BoliPOS"
+                className={cn("rounded-xl shrink-0", collapsed ? "w-10 h-10" : "w-9 h-9")}
+              />
+              {!collapsed && <span className="font-bold tracking-wide text-2xl">BoliPOS</span>}
+            </a>
+            {!collapsed && <p className="text-sm text-slate-400 mt-2 pl-[46px]">{modeLabel}</p>}
           </div>
 
           <div className="flex-1 overflow-y-auto sidebar-scroll px-3 py-5">

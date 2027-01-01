@@ -26,6 +26,7 @@ interface Sale {
   receiptSlug?: string | null;
   total: number;
   paymentMethod: string;
+  paymentReference?: string | null;
   status: string;
   createdAt: string;
   customer?: { name: string };
@@ -226,7 +227,12 @@ td{padding:10px 12px;border-bottom:1px solid var(--border);font-size:13px}
                   <Td className="font-medium">{s.customer?.name || "Walk-in"}</Td>
                   <Td className="text-slate-500">{s.items?.length || 0} items</Td>
                   <Td className="font-bold">{formatCurrency(s.total)}</Td>
-                  <Td><Badge variant="primary" className="capitalize">{s.paymentMethod}</Badge></Td>
+                  <Td>
+                    <Badge variant="primary" className="capitalize">{s.paymentMethod}</Badge>
+                    {s.paymentMethod === "bank_transfer" && s.paymentReference && (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono break-all">Ref: {s.paymentReference}</p>
+                    )}
+                  </Td>
                   <Td>
                     <Badge variant={s.status === "completed" ? "success" : s.status === "refunded" ? "warning" : s.status === "voided" ? "neutral" : s.status === "pending_verification" ? "pending" : "pending"} className="capitalize">
                       {s.status.replace(/_/g, " ")}
@@ -295,7 +301,12 @@ td{padding:10px 12px;border-bottom:1px solid var(--border);font-size:13px}
       >
         {actionSale && (
           <>
-            <p className="text-sm text-slate-500 mb-4">Sale #{actionSale.id.slice(0, 8).toUpperCase()} — {formatCurrency(actionSale.total)}</p>
+            <p className="text-sm text-slate-500 mb-4">
+              Sale #{actionSale.id.slice(0, 8).toUpperCase()} — {formatCurrency(actionSale.total)}
+              {actionSale.paymentMethod === "bank_transfer" && actionSale.paymentReference && (
+                <span className="block text-xs text-slate-500 mt-1">Transfer reference: <span className="font-mono">{actionSale.paymentReference}</span></span>
+              )}
+            </p>
             {actionSale.proofImage ? (
               <img src={`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}${actionSale.proofImage}`} alt="Payment proof" className="w-full rounded-xl border" />
             ) : (

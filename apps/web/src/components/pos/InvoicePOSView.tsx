@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, Plus, Search, Trash2, UserPlus, X } from "lucide-react";
-import { usePOS, type Product, type ProductUnit } from "@/lib/pos/usePOS";
+import { usePOS, type Product, type ProductUnit, type HeldSale } from "@/lib/pos/usePOS";
 import { findProductAndUnitByCode } from "@/lib/barcode";
 import { formatCurrency } from "@/lib/currency";
 import { useToast } from "@/components/Toast";
@@ -98,7 +98,10 @@ export default function InvoicePOSView({ pos, mode = "retail" }: { pos: PosState
   const [customerSearch, setCustomerSearch] = useState("");
   const [showCustomerDropdown, setShowCustomerDropdown] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [paymentReference, setPaymentReference] = useState("");
   const [cashReceived, setCashReceived] = useState("");
+  const [holdingSale, setHoldingSale] = useState(false);
+  const [hoveredTab, setHoveredTab] = useState<{ sale: HeldSale; left: number; top: number } | null>(null);
   const [showNewCustomer, setShowNewCustomer] = useState(false);
   const [newCustomer, setNewCustomer] = useState({ name: "", phone: "" });
   const [addingCustomer, setAddingCustomer] = useState(false);
@@ -158,14 +161,65 @@ export default function InvoicePOSView({ pos, mode = "retail" }: { pos: PosState
     return pos.customers.filter((c) => c.name.toLowerCase().includes(q) || (c.phone || "").toLowerCase().includes(q)).slice(0, 8);
   }, [customerSearch, pos.customers]);
 
-  const discardBill = useCallback(() => {
-    if (pos.cart.length > 0 && !confirm("Discard this bill?")) return;
-    pos.resetSale();
+  const clearLocalBill = useCallback(() => {
     setCashReceived("");
+    setPaymentReference("");
     setSearch("");
     setCustomerSearch("");
     setPaymentMethod("cash");
-  }, [pos]);
+  }, []);
+
+  const discardBill = useCallback(() => {
+    if (pos.cart.length > 0 && !confirm("Discard this bill?")) return;
+    pos.resetSale();
+    clearLocalBill();
+  }, [pos, clearLocalBill]);
+
+  const holdCurrent = useCallback(async () => {
+    if (holdingSale || pos.cart.length === 0) return;
+    setHoldingSale(true);
+    const ok = await pos.holdSale(paymentReference);
+    setHoldingSale(false);
+    if (!ok) return;
+    clearLocalBill();
+  }, [pos, paymentReference, holdingSale, clearLocalBill]);
+
+  const startNewSale = useCallback(async () => {
+    if (holdingSale) return;
+    if (pos.cart.length > 0) {
+      setHoldingSale(true);
+      const ok = await pos.holdSale(paymentReference);
+      setHoldingSale(false);
+      if (!ok) return;
+    } else if (pos.heldSaleId) {
+      pos.resetSale();
+    }
+    clearLocalBill();
+  }, [pos, paymentReference, holdingSale, clearLocalBill]);
+
+  const openHeldTab = useCallback(async (sale: HeldSale) => {
+    if (holdingSale || pos.heldSaleId === sale.id) return;
+    if (pos.cart.length > 0) {
+      setHoldingSale(true);
+      const ok = await pos.holdSale(paymentReference);
+      setHoldingSale(false);
+      if (!ok) return;
+    }
+    pos.loadHeldSale(sale);
+    clearLocalBill();
+    setPaymentReference(sale.paymentReference || "");
+  }, [pos, paymentReference, holdingSale, clearLocalBill]);
+
+  const heldTabs = useMemo(
+    () => [...pos.heldSales].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()),
+    [pos.heldSales],
+  );
+
+  const showTabReference = (sale: HeldSale, el: HTMLElement) => {
+    if (!sale.paymentReference) { setHoveredTab(null); return; }
+    const rect = el.getBoundingClientRect();
+    setHoveredTab({ sale, left: rect.left, top: rect.bottom + 8 });
+  };
 
   const saveBill = useCallback(async () => {
     if (pos.cart.length === 0) { toast("Add at least one product", "error"); return; }
@@ -182,13 +236,11 @@ export default function InvoicePOSView({ pos, mode = "retail" }: { pos: PosState
       }
       tendered = cash;
     }
-    const ok = await pos.handleCheckout(paymentMethod, tendered);
+    const ok = await pos.handleCheckout(paymentMethod, tendered, undefined, undefined, paymentReference);
     if (ok) {
-      setCashReceived("");
-      setSearch("");
-      setCustomerSearch("");
+      clearLocalBill();
     }
-  }, [pos, paymentMethod, cashReceived, toast]);
+  }, [pos, paymentMethod, cashReceived, paymentReference, clearLocalBill, toast]);
 
   const modalOpen =
     pos.showDiscount || !!pos.unitModal || !!pos.modifierModal || !!pos.variantModal ||
@@ -199,7 +251,10 @@ export default function InvoicePOSView({ pos, mode = "retail" }: { pos: PosState
       if (modalOpen) return;
       const alt = e.altKey && !e.ctrlKey && !e.metaKey;
       const code = e.code || "";
-      if (e.key === "F2" || e.key === "F4") {
+      if (e.key === "F2") {
+        e.preventDefault();
+        startNewSale();
+      } else if (e.key === "F4") {
         e.preventDefault();
         discardBill();
       } else if (e.key === "Escape") {
@@ -237,7 +292,7 @@ export default function InvoicePOSView({ pos, mode = "retail" }: { pos: PosState
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [modalOpen, pos.cart.length, pos.grandTotal, pos.saleLoading, paymentMethod, saveBill, discardBill]);
+  }, [modalOpen, pos.cart.length, pos.grandTotal, pos.saleLoading, paymentMethod, saveBill, discardBill, startNewSale]);
 
   const quickAddCustomer = async () => {
     if (!newCustomer.name.trim()) return;
@@ -262,16 +317,44 @@ export default function InvoicePOSView({ pos, mode = "retail" }: { pos: PosState
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-700 pb-2">
-        <div className="flex items-center gap-4">
-          <div className="flex flex-col">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-700 pb-2">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
+          <div className="flex flex-col shrink-0">
             <span className="text-[11px] uppercase tracking-wide text-slate-400">Total</span>
             <span className="text-lg font-bold text-slate-800 dark:text-slate-100">{formatCurrency(pos.grandTotal)}</span>
           </div>
-          <button type="button" onClick={discardBill}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700">
+          <button type="button" onClick={startNewSale} disabled={holdingSale}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-60 dark:text-slate-300 dark:hover:bg-slate-700 shrink-0">
             <Plus className="w-4 h-4" /> New Sale <span className="text-[10px] text-slate-400">(F2)</span>
           </button>
+          {heldTabs.length > 0 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5">
+              {heldTabs.map((sale, idx) => {
+                const active = pos.heldSaleId === sale.id;
+                return (
+                  <button
+                    key={sale.id}
+                    type="button"
+                    onClick={() => { setHoveredTab(null); openHeldTab(sale); }}
+                    onMouseEnter={(e) => showTabReference(sale, e.currentTarget)}
+                    onMouseLeave={() => setHoveredTab(null)}
+                    onFocus={(e) => showTabReference(sale, e.currentTarget)}
+                    onBlur={() => setHoveredTab(null)}
+                    disabled={holdingSale}
+                    title={`Held sale ${idx + 1} · ${sale.items.length} item(s)`}
+                    className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-xs font-semibold transition ${
+                      active
+                        ? "border-sales bg-sales-light text-sales dark:bg-sales/20"
+                        : "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600"
+                    }`}
+                  >
+                    <span className={`text-[10px] font-medium ${active ? "text-sales/70" : "text-slate-400"}`}>#{idx + 1}</span>
+                    <span>{formatCurrency(sale.total)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-2 text-xs text-slate-400">
           <span>{mode === "restaurant" ? "Restaurant POS" : mode === "cafe" ? "Cafe POS" : "Retail POS"}</span>
@@ -407,7 +490,7 @@ export default function InvoicePOSView({ pos, mode = "retail" }: { pos: PosState
 
             <div className="flex flex-wrap gap-2 mt-3">
               <Button type="button" variant="secondary" size="sm" onClick={() => pos.setShowDiscount(true)}>Discount</Button>
-              <Button type="button" variant="secondary" size="sm" onClick={() => pos.holdSale()} disabled={pos.cart.length === 0}>Hold Bill</Button>
+              <Button type="button" variant="secondary" size="sm" onClick={holdCurrent} disabled={pos.cart.length === 0 || holdingSale}>Hold Bill</Button>
               {pos.heldSales.length > 0 && <Button type="button" variant="secondary" size="sm" onClick={() => pos.setShowHeldSales(true)}>Held ({pos.heldSales.length})</Button>}
               <Button type="button" variant="secondary" size="sm" onClick={discardBill}>Discard</Button>
             </div>
@@ -481,6 +564,21 @@ export default function InvoicePOSView({ pos, mode = "retail" }: { pos: PosState
                 className="h-10 px-2 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-sm min-w-[150px]">
                 {PAYMENT_METHODS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
               </select>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                Reference <span className="font-normal text-slate-400">(optional · internal)</span>
+              </label>
+              <Input
+                value={paymentReference}
+                onChange={(e) => setPaymentReference(e.target.value)}
+                placeholder="e.g. Walk-in 3 / bank transfer ref"
+                maxLength={120}
+                className="mt-1"
+              />
+              <p className="text-[11px] text-slate-400 mt-1">
+                Use to identify this bill later. Not printed on receipts; shown in sales history for bank transfers.
+              </p>
             </div>
             {paymentMethod === "cash" && (
               <div className="flex items-center justify-between gap-3 bg-slate-50 dark:bg-slate-700/40 rounded-xl px-3 py-2.5">
@@ -567,7 +665,10 @@ export default function InvoicePOSView({ pos, mode = "retail" }: { pos: PosState
       {pos.showHeldSales && (
         <HeldSalesPanel
           heldSales={pos.heldSales}
-          onResume={(sale) => { pos.loadHeldSale(sale); setCashReceived(""); }}
+          onResume={(sale) => {
+            if (pos.heldSaleId === sale.id) pos.setShowHeldSales(false);
+            else openHeldTab(sale);
+          }}
           onDiscard={pos.discardHeldSale}
           onClose={() => pos.setShowHeldSales(false)}
         />
@@ -618,6 +719,19 @@ export default function InvoicePOSView({ pos, mode = "retail" }: { pos: PosState
         onClose={() => setShowScanner(false)}
         onDetected={(code) => { setShowScanner(false); addByCode(code); }}
       />
+
+      {hoveredTab?.sale.paymentReference && (
+        <div
+          className="fixed z-[70] pointer-events-none max-w-[280px] rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-xs text-white shadow-xl"
+          style={{
+            left: Math.max(8, Math.min(hoveredTab.left, (typeof window !== "undefined" ? window.innerWidth : 1024) - 296)),
+            top: hoveredTab.top,
+          }}
+        >
+          <p className="text-[10px] uppercase tracking-wider text-slate-400">Reference</p>
+          <p className="font-medium mt-0.5 break-words">{hoveredTab.sale.paymentReference}</p>
+        </div>
+      )}
     </div>
   );
 }

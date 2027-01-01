@@ -48,7 +48,7 @@ export class ExecutiveDashboardService {
     const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const fetchFrom = new Date(Math.min(lastMonthStart.getTime(), startOfDay(now, -29).getTime()));
 
-    const [completed, saleItems, payments, openPOs, ar, plan, delivery, settings, tenant, user, outlets, productCount, customerCount, userCount] = await Promise.all([
+    const [completed, saleItems, payments, openPOs, ar, plan, delivery, tenantSettings, outletSettings, tenant, user, outlets, productCount, customerCount, userCount] = await Promise.all([
       this.prisma.sale.findMany({
         where: { tenantId, status: "completed", createdAt: { gte: fetchFrom } },
         select: { id: true, total: true, tax: true, createdAt: true, outletId: true, paymentMethod: true, amountTendered: true },
@@ -69,7 +69,8 @@ export class ExecutiveDashboardService {
       this.replenishmentService.getPlan(tenantId, null),
       this.deliveryService.dashboard(tenantId),
       this.prisma.tenantSettings.findUnique({ where: { tenantId } }),
-      this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, businessType: true } }),
+      outletId ? this.prisma.outletSettings.findFirst({ where: { outletId, tenantId } }) : Promise.resolve(null),
+      this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { name: true, businessType: true, slug: true } }),
       userId ? this.prisma.user.findUnique({ where: { id: userId }, select: { name: true } }) : Promise.resolve(null),
       this.prisma.outlet.findMany({ where: { tenantId }, select: { id: true, name: true } }),
       this.prisma.product.count({ where: { tenantId } }),
@@ -211,6 +212,7 @@ export class ExecutiveDashboardService {
 
     const summary = this.buildSummary(kpis, risks);
 
+    const settings = (outletId ? { ...(tenantSettings || {}), ...(outletSettings || {}) } : tenantSettings) as typeof tenantSettings;
     const hasBusiness = !!(settings?.businessName?.trim() || settings?.businessAddress?.trim() || settings?.businessPhone?.trim());
     const hasTax = Number(settings?.gstRate || 0) > 0 || !!(settings?.gstRegNo || "").trim();
     const hasPayments = !!(settings?.enabledPaymentMethods && settings.enabledPaymentMethods !== "[]") || !!settings?.defaultPaymentMethod;
@@ -221,7 +223,13 @@ export class ExecutiveDashboardService {
       { key: "payments", label: "Choose payment methods", description: "Enable cash, card, bank transfer and more", done: hasPayments, href: "/settings" },
       { key: "customers", label: "Add your first customer", description: "Track credit, loyalty and purchase history", done: customerCount > 0, href: "/customers" },
       { key: "team", label: "Invite your team", description: "Add cashiers, managers and outlet staff", done: userCount > 1, href: "/users" },
-      { key: "online", label: "Take your store online", description: "A free website that sells your products", done: false, href: "" },
+      {
+        key: "online",
+        label: "Take your store online",
+        description: "Open your free online ordering page and share it with customers",
+        done: productCount > 0 && !!tenant?.slug,
+        href: tenant?.slug ? `/order/${tenant.slug}` : "/settings",
+      },
     ];
     const activeOutlet = outletId ? outlets.find((o) => o.id === outletId) : undefined;
 
@@ -231,7 +239,7 @@ export class ExecutiveDashboardService {
         userName: user?.name || "",
         tenantName: tenant?.name || "",
         outletName: activeOutlet?.name || "",
-        businessMode: tenant?.businessType || settings?.businessMode || "retail",
+        businessMode: settings?.businessMode || tenant?.businessType || "retail",
         currency: settings?.currency || "MVR",
       },
       setup: {

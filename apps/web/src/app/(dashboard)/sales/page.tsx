@@ -15,7 +15,7 @@ interface SaleItem {
 
 interface Sale {
   id: string; total: number; subtotal: number; discount: number; tax: number;
-  paymentMethod: string; status: string; receiptSlug: string | null;
+  paymentMethod: string; paymentReference?: string | null; status: string; receiptSlug: string | null;
   note: string | null; createdAt: string;
   customer: { id: string; name: string; phone: string } | null;
   user: { id: string; name: string } | null;
@@ -50,9 +50,10 @@ export default function SalesPage() {
       const q = search.toLowerCase();
       const matchCustomer = s.customer?.name.toLowerCase().includes(q) || s.customer?.phone.includes(q);
       const matchNote = s.note?.toLowerCase().includes(q);
+      const matchReference = s.paymentReference?.toLowerCase().includes(q);
       const matchId = s.id.includes(q);
       const matchUser = s.user?.name.toLowerCase().includes(q);
-      if (!matchCustomer && !matchNote && !matchId && !matchUser) return false;
+      if (!matchCustomer && !matchNote && !matchReference && !matchId && !matchUser) return false;
     }
     return true;
   });
@@ -159,6 +160,12 @@ export default function SalesPage() {
                     <span className="capitalize">{sale.paymentMethod.replace("_", " ")}</span>
                     {sale.user && <span>by {sale.user.name}</span>}
                   </div>
+                  {sale.paymentMethod === "bank_transfer" && sale.paymentReference && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      <span className="font-medium text-slate-600 dark:text-slate-300">Transfer reference:</span>{" "}
+                      <span className="font-mono">{sale.paymentReference}</span>
+                    </p>
+                  )}
                   {sale.note && <p className="text-xs text-slate-400 mt-1 italic">{sale.note}</p>}
                 </div>
                 <div className="text-right shrink-0">

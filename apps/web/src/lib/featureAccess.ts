@@ -75,6 +75,7 @@ export const ROUTE_ACCESS: Record<string, RouteRule> = {
   "/users": { label: "Users", modes: ALL_MODES, permission: "can_manage_users" },
   "/profile": { label: "Profile", modes: ALL_MODES },
   "/audit-logs": { label: "Audit Logs", modes: ALL_MODES },
+  "/guide": { label: "User Guide", modes: ALL_MODES },
   "/settings": { label: "Settings", modes: ALL_MODES, permission: "can_manage_settings" },
   "/settings/email-templates": { label: "Email Templates", modes: ALL_MODES, permission: "can_manage_settings" },
   "/system/security-audit": { label: "Security Audit", modes: ALL_MODES, permission: "can_manage_settings" },

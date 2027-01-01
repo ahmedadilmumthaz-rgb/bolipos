@@ -35,6 +35,7 @@ const SUB_TABS = [
   { key: "categories", label: "Categories" },
   { key: "suppliers", label: "Suppliers" },
   { key: "customers", label: "Customers" },
+  { key: "payments", label: "Payments" },
   { key: "inventory", label: "Inventory" },
 ];
 
@@ -79,7 +80,7 @@ function ChartTooltip({ active, payload, label }: any) {
   );
 }
 
-function MetricCard({ label, value, pct, active, onClick, format = "currency" }: { label: string; value: number; pct: number | null; active?: boolean; onClick?: () => void; format?: "currency" | "count" }) {
+function MetricCard({ label, value, pct, active, onClick, format = "currency" }: { label: string; value: number; pct: number | null; active?: boolean; onClick?: () => void; format?: "currency" | "count" | "percent" }) {
   return (
     <button
       type="button"
@@ -91,7 +92,7 @@ function MetricCard({ label, value, pct, active, onClick, format = "currency" }:
         <DeltaBadge pct={pct} />
       </div>
       <p className="text-xl font-bold text-slate-800 dark:text-slate-100 mt-1.5">
-        {format === "currency" ? formatCurrency(value) : Number(value).toLocaleString()}
+        {format === "currency" ? formatCurrency(value) : format === "percent" ? `${Number(value).toFixed(2)}%` : Number(value).toLocaleString()}
       </p>
     </button>
   );
@@ -241,6 +242,33 @@ export default function SummaryTab({ startDate, endDate, outletQuery }: { startD
             )}
           </div>
 
+          {/* Selected-date breakdown */}
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-semibold text-slate-800 dark:text-slate-100">Selected date · {fmtDateLabel(data.selectedDate)}</p>
+                <p className="text-xs text-slate-400 mt-0.5">Daily performance for the selected date</p>
+              </div>
+              <button type="button" onClick={() => setChartMode("hourly")} className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline">
+                View hourly chart
+              </button>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mt-4">
+              {[
+                { label: "Revenue (Ex. Tax)", value: formatCurrency(data.selectedDateSummary.revenueExTax) },
+                { label: "Cost", value: formatCurrency(data.selectedDateSummary.cost) },
+                { label: "Profit", value: formatCurrency(data.selectedDateSummary.profit) },
+                { label: "Tax collected", value: formatCurrency(data.selectedDateSummary.taxCollected) },
+                { label: "Sales", value: `${data.selectedDateSummary.salesCount} · ${formatCurrency(data.selectedDateSummary.salesIncTax)}` },
+              ].map((item) => (
+                <div key={item.label} className="rounded-xl border border-slate-100 dark:border-slate-700/60 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2.5">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{item.label}</p>
+                  <p className="text-sm font-bold text-slate-800 dark:text-slate-100 mt-1">{item.value}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* Smooth multi-line comparison chart styled like the second reference */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
@@ -287,7 +315,7 @@ export default function SummaryTab({ startDate, endDate, outletQuery }: { startD
             <MetricCard label="Refund Bills" value={m.refundBills.value} pct={m.refundBills.pct} format="count" />
             <MetricCard label="Void Bills" value={m.voidBills.value} pct={m.voidBills.pct} format="count" />
             <MetricCard label="Average Sale" value={m.avgSale.value} pct={m.avgSale.pct} />
-            <MetricCard label="Gross Margin %" value={m.marginPct.value} pct={m.marginPct.pct} format="count" />
+            <MetricCard label="Gross Margin %" value={m.marginPct.value} pct={m.marginPct.pct} format="percent" />
             <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-4">
               <p className="text-xs text-slate-500 dark:text-slate-400">Selected date</p>
               <p className="text-sm font-semibold text-slate-800 dark:text-slate-100 mt-1">{fmtDateLabel(data.selectedDate)}</p>
@@ -331,6 +359,46 @@ export default function SummaryTab({ startDate, endDate, outletQuery }: { startD
                             <Td className="text-right">{formatCurrency(r.cost)}</Td>
                             <Td className="text-right font-medium">{formatCurrency(r.profit)}</Td>
                             <Td className="text-right">{r.marginPct != null ? `${r.marginPct.toFixed(1)}%` : "—"}</Td>
+                          </Tr>
+                        ))}
+                      </TBody>
+                    </Table>
+                  </TableScroll>
+                </TableContainer>
+              )}
+            </CardBody>
+          </Card>
+        );
+      })()}
+
+      {subTab === "payments" && (() => {
+        const rows = data.breakdowns.paymentMethods || [];
+        return (
+          <Card>
+            <CardHeader>
+              <CardTitle>Payment methods</CardTitle>
+              <p className="text-xs text-slate-400 mt-0.5">{rangeLabel} · {rows.length} method{rows.length === 1 ? "" : "s"}</p>
+            </CardHeader>
+            <CardBody>
+              {rows.length === 0 ? (
+                <EmptyState icon={<TrendingUp className="w-8 h-8" />} title="No payment data in this period" />
+              ) : (
+                <TableContainer>
+                  <TableScroll>
+                    <Table>
+                      <THead>
+                        <Tr>
+                          <Th>#</Th><Th>Payment method</Th><Th className="text-right">Orders</Th><Th className="text-right">Revenue (Ex. Tax)</Th><Th className="text-right">Avg order</Th>
+                        </Tr>
+                      </THead>
+                      <TBody>
+                        {rows.map((r: any, i: number) => (
+                          <Tr key={`${r.method}-${i}`}>
+                            <Td className="text-slate-400">{i + 1}</Td>
+                            <Td className="font-medium capitalize">{String(r.method || "unknown").replace(/_/g, " ")}</Td>
+                            <Td className="text-right">{r.orders}</Td>
+                            <Td className="text-right">{formatCurrency(r.revenue)}</Td>
+                            <Td className="text-right">{formatCurrency(r.orders ? r.revenue / r.orders : 0)}</Td>
                           </Tr>
                         ))}
                       </TBody>

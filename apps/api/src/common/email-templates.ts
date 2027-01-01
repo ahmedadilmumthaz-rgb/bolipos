@@ -9,21 +9,23 @@ export interface EmailTemplateDef {
 }
 
 function layout(title: string, bodyHtml: string): string {
+  const baseUrl = (process.env.FRONTEND_URL || "https://pos.boliflow.com").replace(/\/$/, "");
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
 body{font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;padding:24px}
 .container{max-width:520px;margin:auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.08)}
-.header{background:#4F46E5;padding:24px;text-align:center}
+.header{background:#4A4DF9;padding:24px;text-align:center}
+.header img{display:block;margin:0 auto 10px;border-radius:12px}
 .header h1{color:#fff;font-size:20px;font-weight:700}
 .body{padding:32px}
 .body h2{font-size:18px;font-weight:700;color:#0f172a;margin-bottom:8px}
 .body p{color:#475569;font-size:14px;line-height:1.7;margin-bottom:12px}
-.btn{display:inline-block;background:#4F46E5;color:#fff;text-decoration:none;padding:12px 28px;border-radius:10px;font-weight:600;font-size:14px;margin:12px 0}
+.btn{display:inline-block;background:#4A4DF9;color:#fff;text-decoration:none;padding:12px 28px;border-radius:10px;font-weight:600;font-size:14px;margin:12px 0}
 .footer{text-align:center;padding:20px;border-top:1px solid #e2e8f0;font-size:12px;color:#94a3b8}
 @media(prefers-color-scheme:dark){body{background:#0f172a}.container{background:#1e293b}.body h2{color:#f1f5f9}.body p{color:#94a3b8}.footer{border-color:#334155;color:#64748b}}
 </style></head><body><div class="container">
-<div class="header"><h1>${title}</h1></div><div class="body">${bodyHtml}</div>
+<div class="header"><img src="${baseUrl}/icons/icon-192.png" alt="BoliPOS" width="48" height="48" /><h1>${title}</h1></div><div class="body">${bodyHtml}</div>
 <div class="footer"><p>BoliPOS — Run your whole business in one place</p></div>
 </div></body></html>`;
 }

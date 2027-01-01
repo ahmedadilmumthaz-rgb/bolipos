@@ -18,14 +18,16 @@ export const metadata: Metadata = {
     icon: [
       { url: "/icons/icon.svg", type: "image/svg+xml" },
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
     ],
-    apple: "/icons/icon-192.png",
+    apple: "/icons/apple-touch-icon.png",
+    shortcut: "/icons/icon-192.png",
   },
   appleWebApp: { capable: true, title: "BoliPOS", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#4F46E5",
+  themeColor: "#4A4DF9",
 };
 
 export default function RootLayout({

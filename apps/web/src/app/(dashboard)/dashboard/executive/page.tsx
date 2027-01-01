@@ -228,6 +228,8 @@ export default function ExecutiveDashboardPage() {
 
   const pendingSteps = data.setup.steps.filter((s) => !s.done);
   const setupPct = data.setup.total > 0 ? Math.round((data.setup.completed / data.setup.total) * 100) : 0;
+  const businessMode = data.context?.businessMode || "retail";
+  const analyticsHref = ["cafe", "restaurant", "hybrid"].includes(businessMode) ? "/analytics" : "/reports";
 
   const maxCat = Math.max(1, ...data.charts.revenueByCategory.map((c) => c.total));
 
@@ -248,7 +250,7 @@ export default function ExecutiveDashboardPage() {
             <RefreshCcw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
           </Button>
           <Link
-            href="/analytics"
+            href={analyticsHref}
             className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition"
           >
             Detailed Analytics <ArrowRight className="w-4 h-4" />

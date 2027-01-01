@@ -23,6 +23,7 @@ export interface HeldSale {
   tax: number;
   total: number;
   paymentMethod: string;
+  paymentReference?: string | null;
   customerId?: string;
   note?: string;
   createdAt: string;
@@ -634,7 +635,7 @@ export function usePOS() {
     }
   };
 
-  const handleCheckout = useCallback(async (pm: string, amountTendered?: number, tip?: number, waiterId?: string): Promise<boolean> => {
+  const handleCheckout = useCallback(async (pm: string, amountTendered?: number, tip?: number, waiterId?: string, paymentReference?: string): Promise<boolean> => {
     if (cart.length === 0 || saleLoading) return false;
     setSaleLoading(true);
     const saleSnapshot: any = {
@@ -669,8 +670,9 @@ export function usePOS() {
       tax: totalTax,
       total: grandTotal,
       paymentMethod: pm,
+      paymentReference: paymentReference?.trim() || null,
       status: "completed",
-      customerId: selectedCustomer?.id,
+      customerId: selectedCustomer?.id || null,
       tableId: tableId || undefined,
       tip: tip || 0,
       waiterId: waiterId || undefined,
@@ -797,8 +799,8 @@ export function usePOS() {
     [cart, grandTotal, subtotal, discount, totalTax, selectedCustomer]
   );
 
-  const holdSale = useCallback(async () => {
-    if (cart.length === 0) return;
+  const holdSale = useCallback(async (paymentReference?: string): Promise<boolean> => {
+    if (cart.length === 0) return false;
     try {
       const body: Record<string, any> = {
         items: cart.map((c) => ({
@@ -809,6 +811,8 @@ export function usePOS() {
           totalPrice: c.totalPrice,
           modifiers: c.modifiers.map((m) => m.name).join(", "),
           note: c.note,
+          course: c.course,
+          seatNumber: c.seatNumber,
           unitName: c.unitName,
           unitScale: c.unitScale,
         })),
@@ -817,18 +821,29 @@ export function usePOS() {
         tax: totalTax,
         total: grandTotal,
         paymentMethod: "cash",
+        paymentReference: paymentReference?.trim() || null,
         status: "held",
-        customerId: selectedCustomer?.id,
+        customerId: selectedCustomer?.id || null,
         outletId: typeof window !== "undefined" ? localStorage.getItem("currentOutletId") || undefined : undefined,
       };
-      await api.post("/sales", body);
-      toast("Sale held!", "success");
+      const saved = heldSaleId
+        ? await api.put<HeldSale>(`/sales/${heldSaleId}/held`, body)
+        : await api.post<HeldSale>("/sales", body);
+      if (saved?.id) {
+        setHeldSales((prev) => {
+          const exists = prev.some((s) => s.id === saved.id);
+          return exists ? prev.map((s) => (s.id === saved.id ? saved : s)) : [saved, ...prev];
+        });
+      }
+      toast(heldSaleId ? "Sale updated on hold!" : "Sale held!", "success");
       resetSale();
       fetchHeldSales();
-    } catch {
-      toast("Failed to hold sale", "error");
+      return true;
+    } catch (err: any) {
+      toast(err?.message || "Failed to hold sale", "error");
+      return false;
     }
-  }, [cart, subtotal, discount, totalTax, grandTotal, selectedCustomer]);
+  }, [cart, subtotal, discount, totalTax, grandTotal, selectedCustomer, heldSaleId]);
 
   const loadHeldSale = useCallback((sale: HeldSale) => {
     setCart(
@@ -849,9 +864,15 @@ export function usePOS() {
     );
     setDiscount(sale.discount);
     setDiscountType("fixed");
+    setPointsToRedeem(0);
+    setRedeemValue(0);
+    setPaymentMethod(sale.paymentMethod || "cash");
     if (sale.customerId && sale.customer) {
       setSelectedCustomer({ id: sale.customerId, name: sale.customer.name, phone: "", loyaltyPoints: 0, outstandingBalance: 0, creditLimit: 0, tier: null });
+    } else {
+      setSelectedCustomer(null);
     }
+    setCustomerSearch("");
     setHeldSaleId(sale.id);
     setShowHeldSales(false);
   }, [products]);

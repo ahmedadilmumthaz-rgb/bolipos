@@ -837,6 +837,7 @@ model Sale {
   total              Float
   status             String    @default("completed")
   paymentMethod      String    @default("cash")
+  paymentReference   String? // internal reference, never printed on receipts
   amountTendered     Float?
   changeDue          Float?
   tip                Float     @default(0)
